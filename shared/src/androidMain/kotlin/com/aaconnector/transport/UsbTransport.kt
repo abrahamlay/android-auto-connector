@@ -5,6 +5,8 @@ import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -24,8 +26,8 @@ class UsbTransport(private val context: Context) {
 
         val fd = manager.openAccessory(acc) ?: return@withContext false
         accessory = acc
-        inputStream = fd.fileInputStream
-        outputStream = fd.fileOutputStream
+        inputStream = FileInputStream(fd.fileDescriptor)
+        outputStream = FileOutputStream(fd.fileDescriptor)
         true
     }
 
