@@ -10,6 +10,8 @@ import com.aaconnector.connection.ConnectionStateHolder
 
 import com.aaconnector.diagnostics.DiagnosticLogger
 import com.aaconnector.usb.UsbAccessoryConnection
+import com.aaconnector.settings.AppSettings
+import com.aaconnector.video.AdaptiveBitrate
 import com.aaconnector.video.CarDisplay
 import com.aaconnector.video.CarScreen
 import com.aaconnector.video.CarVideoEncoder
