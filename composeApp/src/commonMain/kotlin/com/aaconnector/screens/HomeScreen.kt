@@ -17,6 +17,9 @@ import com.aaconnector.connection.ConnectionState
 @Composable
 fun HomeScreen(
     manager: ConnectionManager,
+    onConnectUsb: () -> Unit,
+    onConnectWireless: () -> Unit,
+    onDisconnect: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateDiagnostics: () -> Unit
 ) {
@@ -46,9 +49,9 @@ fun HomeScreen(
         ) {
             ConnectionCard(
                 state = state,
-                onConnectUsb = { /* trigger USB detection */ },
-                onConnectWireless = { /* trigger WiFi Direct scan */ },
-                onDisconnect = { manager.disconnect() }
+                onConnectUsb = onConnectUsb,
+                onConnectWireless = onConnectWireless,
+                onDisconnect = onDisconnect
             )
 
             // Quick info card

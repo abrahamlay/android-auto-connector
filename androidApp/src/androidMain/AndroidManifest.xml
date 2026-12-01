@@ -34,7 +34,7 @@
     </queries>
 
     <application
-        android:name=".ConnectorApplication"
+        android:name="com.aaconnector.ConnectorApplication"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -43,7 +43,7 @@
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.aaconnector.MainActivity"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true">
@@ -68,13 +68,13 @@
         </activity>
 
         <service
-            android:name=".service.ConnectorForegroundService"
+            android:name="com.aaconnector.service.UsbLinkForegroundService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|location" />
 
         <!-- Boot receiver for auto-start AA server -->
         <receiver
-            android:name=".receiver.BootReceiver"
+            android:name="com.aaconnector.receiver.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
