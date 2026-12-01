@@ -31,7 +31,7 @@ android {
     compileSdk = 35
     defaultConfig {
         minSdk = 26
-        isBuildConfig = true
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
