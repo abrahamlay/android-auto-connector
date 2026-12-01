@@ -40,6 +40,8 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Sign with debug key so the release APK is installable without keystore.properties
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

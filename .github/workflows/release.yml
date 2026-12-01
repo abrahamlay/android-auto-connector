@@ -28,13 +28,13 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew || true
 
-      - name: Build debug APK
-        run: ./gradlew :androidApp:assembleDebug --no-daemon --stacktrace
+      - name: Build release APK
+        run: ./gradlew :androidApp:assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p out
-          find . -name "*.apk" -path "*/debug/*" -exec cp {} out/Android-Auto-Connector.apk \;
+          find . -name "*.apk" -path "*/release/*" -exec cp {} out/Android-Auto-Connector.apk \;
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
