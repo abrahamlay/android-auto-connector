@@ -1,4 +1,4 @@
-package dev.caraalink.usb
+package com.aaconnector.usb
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -6,8 +6,8 @@ import android.content.Intent
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.util.Log
-import dev.caraalink.connection.ConnectionPhase
-import dev.caraalink.connection.ConnectionStateHolder
+import com.aaconnector.connection.ConnectionPhase
+import com.aaconnector.connection.ConnectionStateHolder
 
 /**
  * Fires when the phone is plugged into the car's USB port.

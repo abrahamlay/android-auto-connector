@@ -14,7 +14,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
-import com.aaconnector.BuildConfig
+import com.aaconnector.shared.BuildConfig
 import com.aaconnector.diagnostics.DiagnosticLogger
 import com.aaconnector.settings.AppSettings
 import org.json.JSONObject
@@ -190,9 +190,9 @@ object UpdateChecker {
         val intent = Intent(context, context.javaClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(com.aaconnector.R.drawable.ic_stat_bridge)
+            .setSmallIcon(com.aaconnector.shared.R.drawable.ic_stat_bridge)
             .setContentTitle(info.title)
-            .setSubText(context.getString(com.aaconnector.R.string.made_by))
+            .setSubText(context.getString(com.aaconnector.shared.R.string.made_by))
             .setContentText("Tap to download and install")
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

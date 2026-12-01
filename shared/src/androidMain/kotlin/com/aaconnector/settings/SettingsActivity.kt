@@ -51,7 +51,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(com.aaconnector.R.xml.root_preferences, rootKey)
+            setPreferencesFromResource(com.aaconnector.shared.R.xml.root_preferences, rootKey)
             updateDpiSummary()
 
             findPreference<Preference>("developer_tools")?.setOnPreferenceClickListener {

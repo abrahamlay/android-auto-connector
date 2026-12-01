@@ -57,7 +57,7 @@ class AaCarPresentation(
         val texture = TextureView(context)
         // The handshake can take a while; say so until the first frame lands instead of showing black.
         val starting = TextView(context).apply {
-            setText(com.aaconnector.R.string.car_starting)
+            setText(com.aaconnector.shared.R.string.car_starting)
             textSize = 24f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
