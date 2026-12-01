@@ -23,7 +23,7 @@ import androidx.core.app.NotificationCompat
 import com.aaconnector.connection.ConnectionPhase
 import com.aaconnector.connection.ConnectionSnapshot
 import com.aaconnector.connection.ConnectionStateHolder
-import com.aaconnector.R
+import com.aaconnector.shared.R
 import com.aaconnector.settings.AppSettings
 import com.aaconnector.connection.CarLink
 import com.aaconnector.connection.WirelessPhase
