@@ -134,6 +134,16 @@
             android:title="Auto-save crash log to Downloads"
             android:summary="On a crash, save the current log straight to Downloads automatically -- no need to dig through Developer tools afterward"
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="adaptive_bitrate"
+            android:title="Adaptive bitrate"
+            android:summary="Lower mirror bitrate automatically when frames drop; climbs back when the link recovers"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="auto_connect_bluetooth"
+            android:title="Auto-connect Bluetooth"
+            android:summary="When the car session starts, connect paired Bluetooth media and calls to the car"
+            android:defaultValue="true" />
         <Preference
             android:key="developer_tools"
             android:title="Developer tools"

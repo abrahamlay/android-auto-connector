@@ -187,4 +187,11 @@ object AppSettings {
 
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    /** P0: adaptive bitrate toggle for the mirror encoder (default on). */
+    fun adaptiveBitrateEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("adaptive_bitrate", true)
+
+    fun setAdaptiveBitrateEnabled(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("adaptive_bitrate", value).apply()
 }

@@ -20,6 +20,9 @@ import org.json.JSONObject
  */
 class CarFeatures(private val context: Context) {
 
+    // P0: reverse geocoding fills the address fields CarbitLink's GPS query expects.
+    private val geocoder = com.aaconnector.geocoding.GeocoderCache(context)
+
     @Volatile private var last: Location? = null
     private val listener = LocationListener { last = it }
     private var started = false
@@ -51,6 +54,7 @@ class CarFeatures(private val context: Context) {
 
     private fun gps(): JSONObject {
         val loc = last ?: return JSONObject().put("status", false)
+        val addr = geocoder.resolve(loc.longitude, loc.latitude)
         return JSONObject()
             .put("status", true)
             .put("longitude", loc.longitude)
@@ -59,8 +63,8 @@ class CarFeatures(private val context: Context) {
             .put("altitude", loc.altitude)
             .put("course", loc.bearing.toDouble())
             .put("time", loc.time)
-            .put("province", "").put("city", "").put("district", "")
-            .put("road", "").put("number", "").put("poiname", "")
+            .put("province", addr?.province ?: "").put("city", addr?.city ?: "").put("district", addr?.district ?: "")
+            .put("road", addr?.road ?: "").put("number", addr?.number ?: "").put("poiname", addr?.poiName ?: "")
     }
 
     private fun online(): Boolean {

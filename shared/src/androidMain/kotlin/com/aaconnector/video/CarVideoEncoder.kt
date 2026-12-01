@@ -29,6 +29,9 @@ class CarVideoEncoder(
         private set
     @Volatile private var released = false
 
+    /** Adaptive-bitrate loop checks this without touching the codec. */
+    fun releasedForAbr(): Boolean = released
+
     fun start() {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -95,6 +98,24 @@ class CarVideoEncoder(
     fun requestKeyFrame() {
         if (released) return
         runCatching { codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
+    }
+
+    /**
+     * P0: adaptive bitrate — live bitrate reconfiguration, no encoder rebuild.
+     * Clamped to 1–10 Mbps so a stuck sensor can't starve the link entirely.
+     */
+    fun requestBitrateChange(targetKbps: Int) {
+        if (released) return
+        val bps = targetKbps.coerceIn(MIN_BITRATE_KBPS, MAX_BITRATE_KBPS) * 1000
+        runCatching {
+            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
+            log("adaptive bitrate -> $bps bps")
+        }
+    }
+
+    companion object {
+        const val MIN_BITRATE_KBPS = 1000
+        const val MAX_BITRATE_KBPS = 10000
     }
 
     fun release() {

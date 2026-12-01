@@ -61,6 +61,8 @@ class CarSession(
 
     fun start(): Boolean {
         val accessory = accessory ?: return false
+        // P0: per-car video settings follow the connection.
+        com.aaconnector.settings.CarProfiles.applyDefaultIfAny(context)
         val conn = UsbAccessoryConnection.open(context, accessory) ?: run {
             logger.log("openAccessory() returned null")
             return false
@@ -81,6 +83,7 @@ class CarSession(
 
     /** The same channels over the car's Wi-Fi Direct TCP connections; the car shows up on its first CLIENT_INFO. */
     fun startWireless() {
+        com.aaconnector.settings.CarProfiles.applyDefaultIfAny(context)
         features.start()
         transport = SocketTransport(logger, channels(), ::onTransportClosed).also { it.start() }
     }
@@ -110,6 +113,29 @@ class CarSession(
         transport?.stop("stopped by user") ?: release()
     }
 
+    /** P0: adaptive bitrate sampler; restarted at each encoder (re)build. */
+    private var abrThread: Thread? = null
+
+    private fun startAdaptiveBitrate(enc: CarVideoEncoder, startKbps: Int) {
+        if (!AppSettings.adaptiveBitrateEnabled(context)) return
+        AdaptiveBitrate.reset(startKbps / 1000)
+        abrThread?.interrupt()
+        abrThread = Thread({
+            try {
+                while (!enc.releasedForAbr()) {
+                    val fps = com.aaconnector.diagnostics.PerfStats.let { it.mirrorFps() }
+                    AdaptiveBitrate.onSample(fps, enc)?.let { enc.requestBitrateChange(it) }
+                    Thread.sleep(1000)
+                }
+            } catch (_: InterruptedException) {}
+        }, "AdaptiveBitrate").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun stopAdaptiveBitrate() {
+        abrThread?.interrupt()
+        abrThread = null
+    }
+
     private fun release() {
         released = true
         aaWatchdog.removeCallbacksAndMessages(null)
@@ -122,6 +148,7 @@ class CarSession(
         aaDecoder?.stop()
         aaDecoder = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
+        stopAdaptiveBitrate()
         encoder?.release()
         encoder = null
         display.release()
@@ -430,6 +457,7 @@ class CarSession(
             pullQueue.clear()
         }
         encoder = enc
+        startAdaptiveBitrate(enc, bitRate / 1000)
         display.attach(enc.inputSurface, config.encodeWidth, config.encodeHeight)
         // First point the car display exists; once per session, since every CONFIG_CAPTURE lands here.
         if (!autoLaunchedAa) {

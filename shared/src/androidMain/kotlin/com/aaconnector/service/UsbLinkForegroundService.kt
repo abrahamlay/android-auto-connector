@@ -94,6 +94,8 @@ class UsbLinkForegroundService : Service() {
         if (it.phase == ConnectionPhase.STREAMING) {
             handler.post { transportReconnectAttempts = 0 }
             AppSettings.setCarConnectedOnce(this)
+            // P0: route media/calls to the car once the session streams.
+            BtAutoConnect.connectPairedCar(this) { com.aaconnector.diagnostics.DiagnosticLogger(this, "bt").log(it) }
         }
     }
 

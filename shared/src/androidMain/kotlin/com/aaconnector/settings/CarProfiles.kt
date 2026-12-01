@@ -72,6 +72,29 @@ object CarProfiles {
         store(context).edit().remove(name).apply()
         logger(context).log("deleted profile '$name'")
     }
+
+    /**
+     * P0: auto-apply the profile the user marked as default when a session
+     * starts, so per-car video settings follow the connection without a
+     * manual settings visit. "Default" is just the profile stored under the
+     * reserved key [DEFAULT_KEY].
+     */
+    fun applyDefaultIfAny(context: Context) {
+        val name = store(context).getString(DEFAULT_KEY, null) ?: return
+        if (loadProfile(context, name)) {
+            logger(context).log("auto-applied default profile '$name'")
+        }
+    }
+
+    fun setDefault(context: Context, name: String?) {
+        val editor = store(context).edit()
+        if (name == null) editor.remove(DEFAULT_KEY) else editor.putString(DEFAULT_KEY, name)
+        editor.apply()
+    }
+
+    fun defaultProfile(context: Context): String? = store(context).getString(DEFAULT_KEY, null)
+
+    private const val DEFAULT_KEY = "\$default"
 }
 
 /** Thin wrapper so CarProfiles doesn't need an androidx.preference import for one call. */
