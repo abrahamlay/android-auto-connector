@@ -24,15 +24,12 @@ class AndroidProtocolRouter(private val context: Context) : ProtocolRouter {
         when (mode) {
             ConnectionMode.ANDROID_AUTO_USB -> {
                 // Initialize CarbitLink/QDLink USB bridge
-                // Reuse AA-Bridge's AdbTransport + PxcChannel logic
             }
             ConnectionMode.ANDROID_AUTO_WIRELESS -> {
                 // Initialize WiFi Direct connection
-                // Reuse AA-Bridge's WirelessLink logic
             }
             ConnectionMode.CARPLAY_DONGLE_USB -> {
                 // Initialize UVC reader from dongle
-                // Forward decoded frames through same video pipeline
             }
             ConnectionMode.UNKNOWN -> {
                 throw IllegalStateException("Cannot route unknown connection mode")

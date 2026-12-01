@@ -7,7 +7,6 @@ import com.aaconnector.transport.AutoStartAAServer
 
 /**
  * P0: On boot, auto-start Android Auto head unit server if setting enabled.
- * Eliminates the manual "open AA → ⋮ → Start head unit server" step.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

@@ -9,10 +9,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
-/**
- * Foreground service keeping the connection alive when app is backgrounded.
- * Same pattern as AA-Bridge's UsbLinkForegroundService.
- */
 class ConnectorForegroundService : Service() {
 
     companion object {
@@ -51,7 +47,7 @@ class ConnectorForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Android Auto Connector")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_dialog_info) // Replace with proper icon
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setOngoing(true)
             .build()
     }
