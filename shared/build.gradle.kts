@@ -23,6 +23,11 @@ kotlin {
             implementation(libs.google.material)
             implementation(libs.androidx.appcompat)
         }
+        val androidUnitTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
     }
 }
 

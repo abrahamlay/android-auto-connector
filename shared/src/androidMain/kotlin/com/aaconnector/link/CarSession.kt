@@ -126,7 +126,7 @@ class CarSession(
             try {
                 while (!enc.releasedForAbr()) {
                     val fps = com.aaconnector.diagnostics.PerfStats.let { it.mirrorFps() }
-                    AdaptiveBitrate.onSample(fps, enc)?.let { enc.requestBitrateChange(it) }
+                    AdaptiveBitrate.onSample(fps)?.let { enc.requestBitrateChange(it) }
                     Thread.sleep(1000)
                 }
             } catch (_: InterruptedException) {}

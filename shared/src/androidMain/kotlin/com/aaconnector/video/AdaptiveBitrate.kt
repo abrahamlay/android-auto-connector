@@ -1,28 +1,33 @@
 package com.aaconnector.video
 
 /**
- * P0: adaptive bitrate watchdog. Samples the mirror pipeline's frame counter;
- * when throughput stays under [FPS_THRESHOLD] for [TRIGGER_SAMPLES] consecutive
- * seconds it steps the bitrate down by [STEP_KBPS], and after recovery holds it
- * steps back up. Purely local: reads PerfStats the app already records.
+ * P0: adaptive bitrate decision logic — pure and unit-testable (no Android
+ * classes). The caller (CarSession's sampler thread) applies the returned
+ * target to the encoder via [CarVideoEncoder.requestBitrateChange].
+ *
+ * Steps down after [TRIGGER_SAMPLES] consecutive low-FPS seconds, back up
+ * after [RECOVERY_SAMPLES] healthy ones, clamped to encoder bounds.
  */
 object AdaptiveBitrate {
 
-    private const val FPS_THRESHOLD = 12f
-    private const val TRIGGER_SAMPLES = 5
-    private const val STEP_KBPS = 1000
-    private const val START_KBPS_DEFAULT = 6000
+    const val FPS_THRESHOLD = 12f
+    const val TRIGGER_SAMPLES = 5
+    const val RECOVERY_SAMPLES = 20
+    const val STEP_KBPS = 1000
 
     @Volatile private var currentKbps = START_KBPS_DEFAULT
     private var lowStreak = 0
     private var highStreak = 0
 
+    const val START_KBPS_DEFAULT = 6000
+
     /**
      * Feed the current mirror FPS once per second. Returns the new target
-     * bitrate when it changed, or null to keep the current one.
+     * bitrate when it changed, or null to keep the current one. fps <= 0
+     * means the pipeline is idle — not a slowdown — and is ignored.
      */
-    fun onSample(fps: Float, encoder: CarVideoEncoder): Int? {
-        if (fps <= 0f) return null // pipeline idle, not a slowdown
+    fun onSample(fps: Float): Int? {
+        if (fps <= 0f) return null
         return if (fps < FPS_THRESHOLD) {
             highStreak = 0
             lowStreak++
@@ -34,14 +39,16 @@ object AdaptiveBitrate {
         } else {
             lowStreak = 0
             highStreak++
-            // 20 healthy seconds in a row: try climbing back one step.
-            if (highStreak >= TRIGGER_SAMPLES * 4 && currentKbps < CarVideoEncoder.MAX_BITRATE_KBPS) {
+            if (highStreak >= RECOVERY_SAMPLES && currentKbps < CarVideoEncoder.MAX_BITRATE_KBPS) {
                 currentKbps = (currentKbps + STEP_KBPS).coerceAtMost(CarVideoEncoder.MAX_BITRATE_KBPS)
                 highStreak = 0
                 currentKbps
             } else null
         }
     }
+
+    /** Current target, for logging. */
+    fun current(): Int = currentKbps
 
     /** New session: start from the user's setting again. */
     fun reset(startKbps: Int) {
