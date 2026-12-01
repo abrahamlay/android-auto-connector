@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CarbitLink / QDLink head unit USB accessory filter -->
+    <usb-accessory manufacturer="CarbitLink" />
+    <usb-accessory manufacturer="EasyConnection" />
+    <usb-accessory manufacturer="QDLink" />
+</resources>

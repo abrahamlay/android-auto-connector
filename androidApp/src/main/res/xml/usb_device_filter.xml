@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CarPlay dongle USB device filters (VID/PID pairs) -->
+    <!-- Carlinkit CCPA -->
+    <usb-device vendor-id="4884" product-id="5408" />
+    <!-- Generic UVC devices used by some dongles -->
+    <usb-device class="14" /> <!-- USB_CLASS_VIDEO -->
+</resources>
