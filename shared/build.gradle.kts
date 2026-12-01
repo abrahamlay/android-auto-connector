@@ -20,6 +20,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.preference)
+            implementation(libs.google.material)
+            implementation(libs.androidx.appcompat)
         }
     }
 }
