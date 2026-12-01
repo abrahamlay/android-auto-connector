@@ -511,7 +511,7 @@ class UsbLinkForegroundService : Service() {
 
     private fun notifyOpenToReconnect() {
         val name = wirelessTarget?.name ?: return
-        val open = PendingIntent.getActivity(this, 0, Intent(this, com.aaconnector.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(Intent.ACTION_MAIN).setClassName(packageName, "com.aaconnector.MainActivity"), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bridge)
             .setContentTitle(getString(R.string.app_name))
@@ -617,7 +617,7 @@ class UsbLinkForegroundService : Service() {
     private fun buildNotification(snapshot: ConnectionSnapshot): Notification {
         val openAppIntent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, com.aaconnector.MainActivity::class.java),
+            Intent(Intent.ACTION_MAIN).setClassName(packageName, "com.aaconnector.MainActivity"),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val stopIntent = PendingIntent.getService(

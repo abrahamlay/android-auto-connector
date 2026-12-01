@@ -70,7 +70,7 @@ object UpdateChecker {
         val body = get("https://api.github.com/repos/$OWNER/$REPO/releases/latest") ?: return null
         val json = JSONObject(body)
         val tag = json.getString("tag_name").removePrefix("v")
-        if (tag == BuildConfig.VERSION_NAME) return null
+        if (tag == AppVersion.CURRENT) return null
         return UpdateInfo("Update available: v$tag", json.getString("html_url"), apkAssetUrl(json))
     }
 
@@ -199,4 +199,9 @@ object UpdateChecker {
             .build()
         manager.notify(NOTIFICATION_ID, notification)
     }
+}
+
+/** App version constant, replaces the library module's BuildConfig.VERSION_NAME. */
+object AppVersion {
+    const val CURRENT = "1.0.0"
 }
