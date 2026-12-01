@@ -31,6 +31,8 @@ android {
     compileSdk = 35
     defaultConfig {
         minSdk = 26
+    }
+    buildFeatures {
         buildConfig = true
     }
     compileOptions {
