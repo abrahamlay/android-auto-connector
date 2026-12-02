@@ -1,11 +1,13 @@
 package com.aaconnector.components
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,35 +18,63 @@ import com.aaconnector.connection.ConnectionState
 
 @Composable
 fun StatusIndicator(state: ConnectionState, modifier: Modifier = Modifier) {
-    val (color, label) = when (state) {
-        is ConnectionState.Idle -> Color.Gray to "Idle"
-        is ConnectionState.SearchingForCar -> Color.Yellow to "Searching..."
-        is ConnectionState.ConnectingUsb -> Color.Cyan to "Connecting USB..."
-        is ConnectionState.ConnectingWireless -> Color.Cyan to "Connecting WiFi..."
-        is ConnectionState.StartingAAServer -> Color.Magenta to "Starting AA Server..."
-        is ConnectionState.Handshaking -> Color.Blue to "Handshaking..."
-        is ConnectionState.Connected -> Color.Green to "Connected (${modeLabel(state.mode)})"
-        is ConnectionState.Error -> Color.Red to "Error: ${state.message}"
-    }
+    val (color, label) = statusInfo(state)
+
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (isInProgress(state)) 0.3f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "alpha"
+    )
 
     Row(
-        modifier = modifier.padding(8.dp),
+        modifier = modifier.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(14.dp)
                 .clip(CircleShape)
-                .background(color)
+                .background(color.copy(alpha = alpha))
         )
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
-private fun modeLabel(mode: ConnectionMode): String = when (mode) {
-    ConnectionMode.ANDROID_AUTO_USB -> "AA USB"
-    ConnectionMode.ANDROID_AUTO_WIRELESS -> "AA Wireless"
-    ConnectionMode.CARPLAY_DONGLE_USB -> "CarPlay"
-    ConnectionMode.UNKNOWN -> "Unknown"
+private fun isInProgress(state: ConnectionState): Boolean = when (state) {
+    is ConnectionState.SearchingForCar,
+    is ConnectionState.ConnectingUsb,
+    is ConnectionState.ConnectingWireless,
+    is ConnectionState.StartingAAServer,
+    is ConnectionState.Handshaking -> true
+    else -> false
 }
+
+private fun statusInfo(state: ConnectionState): Pair<Color, String> = when (state) {
+    is ConnectionState.Idle -> Color.Gray to "Siap terhubung"
+    is ConnectionState.SearchingForCar -> Color(0xFFFFA000) to "Mencari head unit..."
+    is ConnectionState.ConnectingUsb -> Color(0xFF0288D1) to "Menghubungkan via USB..."
+    is ConnectionState.ConnectingWireless -> Color(0xFF0288D1) to "Menghubungkan via Wi-Fi..."
+    is ConnectionState.StartingAAServer -> Color(0xFF7B1FA2) to "Menyiapkan server Android Auto..."
+    is ConnectionState.Handshaking -> Color(0xFF1976D2) to "Verifikasi koneksi dengan head unit..."
+    is ConnectionState.Connected -> Color(0xFF388E3C) to "Terhubung ke ${state.carName} (${modeLabel(state.mode)})"
+    is ConnectionState.Error -> Color(0xFFD32F2F) to "Gagal: ${state.message}"
+}
+
+private fun modeLabel(mode: ConnectionMode): String = when (mode) {
+    ConnectionMode.ANDROID_AUTO_USB -> "USB"
+    ConnectionMode.ANDROID_AUTO_WIRELESS -> "Wi-Fi"
+    ConnectionMode.CARPLAY_DONGLE_USB -> "CarPlay"
+    ConnectionMode.UNKNOWN -> ""
+}
+
+</content>
