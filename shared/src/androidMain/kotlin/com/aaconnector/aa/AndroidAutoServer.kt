@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.aaconnector.shared.R
 import com.aaconnector.link.CarSession
+import com.aaconnector.service.UsbLinkForegroundService
 import com.aaconnector.video.CarScreen
 
 /** Android Auto's developer head unit server: detection, opening its settings, and the "needs a tap" notification. */
@@ -48,8 +49,19 @@ object AndroidAutoServer {
             NotificationChannel(CHANNEL_ID, context.getString(R.string.notif_channel), NotificationManager.IMPORTANCE_HIGH),
         )
         val open = settingsIntent(context)?.let {
-            PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            PendingIntent.getActivity(
+                context,
+                REQUEST_OPEN,
+                it,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         }
+        val disconnect = PendingIntent.getService(
+            context,
+            REQUEST_DISCONNECT,
+            Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val title = if (notResponding) R.string.notif_not_responding_title else R.string.notif_needs_tap_title
         val text = if (notResponding) R.string.notif_not_responding_text else R.string.notif_needs_tap_text
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -60,12 +72,11 @@ object AndroidAutoServer {
             .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(text)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
+            .setOngoing(true)
+            .setContentIntent(open ?: disconnect)
+            .addAction(0, context.getString(R.string.notif_disconnect), disconnect)
             .apply {
-                if (open != null) {
-                    setContentIntent(open)
-                    addAction(0, context.getString(R.string.notif_open_aa), open)
-                }
+                if (open != null) addAction(0, context.getString(R.string.notif_open_aa), open)
             }
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
@@ -74,4 +85,7 @@ object AndroidAutoServer {
     fun cancelNeedsTap(context: Context) {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
+
+    private const val REQUEST_OPEN = 301
+    private const val REQUEST_DISCONNECT = 302
 }
