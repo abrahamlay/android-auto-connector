@@ -1,6 +1,5 @@
 package com.aaconnector
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import com.aaconnector.connection.ConnectionManager
 import com.aaconnector.screens.DiagnosticsScreen
@@ -21,10 +20,6 @@ fun App(
     onDisconnect: () -> Unit
 ) {
     var currentScreen by remember { mutableStateOf(Screen.Home) }
-
-    BackHandler(enabled = currentScreen != Screen.Home) {
-        currentScreen = Screen.Home
-    }
 
     AppTheme {
         when (currentScreen) {
