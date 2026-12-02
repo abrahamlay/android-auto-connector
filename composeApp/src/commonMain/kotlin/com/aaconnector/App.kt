@@ -15,6 +15,8 @@ enum class Screen { Home, Settings, Diagnostics }
 fun App(
     connectionManager: ConnectionManager,
     settingsStore: SettingsStore,
+    hasPermissions: () -> Boolean,
+    onRequestPermissions: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -28,6 +30,8 @@ fun App(
         when (currentScreen) {
             Screen.Home -> HomeScreen(
                 manager = connectionManager,
+                hasPermissions = hasPermissions,
+                onRequestPermissions = onRequestPermissions,
                 onConnect = onConnect,
                 onDisconnect = onDisconnect,
                 onNavigateSettings = { currentScreen = Screen.Settings },

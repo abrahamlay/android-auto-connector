@@ -16,12 +16,43 @@ import com.aaconnector.connection.ConnectionState
 @Composable
 fun HomeScreen(
     manager: ConnectionManager,
+    hasPermissions: () -> Boolean,
+    onRequestPermissions: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateDiagnostics: () -> Unit
 ) {
     val state by manager.state.collectAsState()
+    var showPermissionDialog by remember { mutableStateOf(false) }
+
+    // Permission rationale dialog
+    if (showPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDialog = false },
+            title = { Text("Izin Diperlukan") },
+            text = {
+                Text(
+                    "Aplikasi membutuhkan izin lokasi, Bluetooth, dan notifikasi " +
+                        "untuk menemukan dan terhubung ke head unit mobil Anda.\n\n" +
+                        "Tanpa izin ini, koneksi tidak dapat dilakukan."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showPermissionDialog = false
+                    onRequestPermissions()
+                }) {
+                    Text("Berikan Izin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionDialog = false }) {
+                    Text("Nanti Saja")
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -51,7 +82,13 @@ fun HomeScreen(
         ) {
             ConnectionCard(
                 state = state,
-                onConnect = onConnect,
+                onConnect = {
+                    if (hasPermissions()) {
+                        onConnect()
+                    } else {
+                        showPermissionDialog = true
+                    }
+                },
                 onDisconnect = onDisconnect
             )
 
@@ -94,3 +131,5 @@ private fun ContextualTipCard(state: ConnectionState) {
         }
     }
 }
+
+</content>
