@@ -15,13 +15,11 @@ enum class Screen { Home, Settings, Diagnostics }
 fun App(
     connectionManager: ConnectionManager,
     settingsStore: SettingsStore,
-    onConnectUsb: () -> Unit,
-    onConnectWireless: () -> Unit,
+    onConnect: () -> Unit,
     onDisconnect: () -> Unit
 ) {
     var currentScreen by remember { mutableStateOf(Screen.Home) }
 
-    // Handle system back button: go to Home instead of exiting app
     BackHandler(enabled = currentScreen != Screen.Home) {
         currentScreen = Screen.Home
     }
@@ -30,8 +28,7 @@ fun App(
         when (currentScreen) {
             Screen.Home -> HomeScreen(
                 manager = connectionManager,
-                onConnectUsb = onConnectUsb,
-                onConnectWireless = onConnectWireless,
+                onConnect = onConnect,
                 onDisconnect = onDisconnect,
                 onNavigateSettings = { currentScreen = Screen.Settings },
                 onNavigateDiagnostics = { currentScreen = Screen.Diagnostics }

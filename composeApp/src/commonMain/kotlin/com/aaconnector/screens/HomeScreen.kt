@@ -16,8 +16,7 @@ import com.aaconnector.connection.ConnectionState
 @Composable
 fun HomeScreen(
     manager: ConnectionManager,
-    onConnectUsb: () -> Unit,
-    onConnectWireless: () -> Unit,
+    onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateDiagnostics: () -> Unit
@@ -50,19 +49,12 @@ fun HomeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Single connect button: tries USB first, falls back to wireless
             ConnectionCard(
                 state = state,
-                onConnect = {
-                    // Auto-detect: try USB first, wireless as fallback
-                    if (state is ConnectionState.Idle || state is ConnectionState.Error) {
-                        onConnectUsb()
-                    }
-                },
+                onConnect = onConnect,
                 onDisconnect = onDisconnect
             )
 
-            // Contextual tips based on current state
             ContextualTipCard(state)
         }
     }

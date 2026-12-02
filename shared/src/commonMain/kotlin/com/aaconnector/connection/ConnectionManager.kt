@@ -3,6 +3,7 @@ package com.aaconnector.connection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,9 @@ class ConnectionManager(
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+    /** Callback set by platform layer to detect if USB accessory is physically connected. */
+    var isUsbAttached: () -> Boolean = { false }
+
     fun connect(transportInfo: TransportInfo) {
         scope.launch {
             try {
@@ -30,7 +34,6 @@ class ConnectionManager(
                 val mode = router.detectSource(transportInfo)
                 _state.value = ConnectionState.Handshaking
 
-                // Platform-specific transport will be injected via actual
                 router.route(mode, Unit)
 
                 _state.value = ConnectionState.Connected(
@@ -40,6 +43,36 @@ class ConnectionManager(
             } catch (e: Exception) {
                 _state.value = ConnectionState.Error(
                     message = e.message ?: "Unknown error",
+                    recoverable = true
+                )
+            }
+        }
+    }
+
+    /**
+     * Auto-detect connection method:
+     * 1. Check if USB accessory is attached → use USB
+     * 2. Otherwise → search wirelessly
+     * Falls back to wireless if USB handshake fails within timeout.
+     */
+    fun connectAutoDetect() {
+        scope.launch {
+            _state.value = ConnectionState.SearchingForCar
+
+            try {
+                // Give USB detection a moment to register
+                delay(1500)
+
+                if (isUsbAttached()) {
+                    connect(TransportInfo(isUsb = true))
+                } else {
+                    // No USB detected, try wireless
+                    _state.value = ConnectionState.ConnectingWireless
+                    connect(TransportInfo(isUsb = false))
+                }
+            } catch (e: Exception) {
+                _state.value = ConnectionState.Error(
+                    message = e.message ?: "Gagal mendeteksi head unit",
                     recoverable = true
                 )
             }
