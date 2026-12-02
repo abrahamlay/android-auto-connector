@@ -131,5 +131,3 @@ private fun ContextualTipCard(state: ConnectionState) {
         }
     }
 }
-
-</content>

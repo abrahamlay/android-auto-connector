@@ -76,5 +76,3 @@ private fun modeLabel(mode: ConnectionMode): String = when (mode) {
     ConnectionMode.CARPLAY_DONGLE_USB -> "CarPlay"
     ConnectionMode.UNKNOWN -> ""
 }
-
-</content>
