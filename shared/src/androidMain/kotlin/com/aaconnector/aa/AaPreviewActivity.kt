@@ -1,7 +1,6 @@
 package com.aaconnector.aa
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -9,15 +8,20 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 
 /** On-phone stand-in for the car screen: a live, interactive Android Auto session for testing without the car. */
-class AaPreviewActivity : Activity() {
+class AaPreviewActivity : ComponentActivity() {
 
     private var decoder: AaVideoDecoder? = null
     private var probe: AaSessionProbe? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = finish()
+        })
         showAaSession()
     }
 
@@ -126,7 +130,4 @@ class AaPreviewActivity : Activity() {
         setContentView(root)
     }
 
-    override fun onBackPressed() {
-        finish()
-    }
 }

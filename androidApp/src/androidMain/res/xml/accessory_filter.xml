@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- CarbitLink / QDLink head unit USB accessory filter -->
+    <!-- Android Auto accessory identities used by AA Bridge and real head units. -->
+    <usb-accessory manufacturer="Carbit" model="CarbitDriverOversea" />
+    <usb-accessory manufacturer="Neusoft" model="QDriveLink" />
+    <!-- Some firmware reports the product family names instead. -->
     <usb-accessory manufacturer="CarbitLink" />
     <usb-accessory manufacturer="EasyConnection" />
     <usb-accessory manufacturer="QDLink" />
