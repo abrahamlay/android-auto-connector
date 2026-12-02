@@ -80,6 +80,18 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|location" />
 
+        <receiver
+            android:name="com.aaconnector.widget.ConnectionWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.aaconnector.action.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/connection_widget_info" />
+        </receiver>
+
         <!-- Boot receiver for auto-start AA server -->
         <receiver
             android:name="com.aaconnector.receiver.BootReceiver"

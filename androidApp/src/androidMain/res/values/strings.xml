@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Android Auto Connector</string>
+    <string name="widget_connected">Connected</string>
+    <string name="widget_connected_to">Connected to %1$s</string>
+    <string name="widget_connected_ready">Android Auto is ready</string>
+    <string name="widget_reconnecting">Reconnecting</string>
+    <string name="widget_reconnecting_to">Trying %1$s again</string>
+    <string name="widget_reconnecting_generic">Trying the head unit again</string>
+    <string name="widget_connecting">Connecting</string>
+    <string name="widget_connecting_detail">Detecting USB or wireless connection…</string>
+    <string name="widget_ready">Ready to connect</string>
+    <string name="widget_ready_detail">USB first, then wireless auto-detect</string>
+    <string name="widget_wireless_ready">Wireless head unit remembered</string>
+    <string name="widget_retry_detail">Tap Connect to try again</string>
 </resources>

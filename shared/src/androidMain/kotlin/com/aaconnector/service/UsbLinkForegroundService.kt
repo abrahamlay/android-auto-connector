@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,7 @@ import com.aaconnector.shared.R
 import com.aaconnector.settings.AppSettings
 import com.aaconnector.connection.CarLink
 import com.aaconnector.connection.WirelessPhase
+import com.aaconnector.connection.WIDGET_REFRESH_ACTION
 import com.aaconnector.diagnostics.AdbHandshakeProbe
 import com.aaconnector.diagnostics.DiagnosticLogger
 import com.aaconnector.link.QdTransport
@@ -85,17 +87,48 @@ class UsbLinkForegroundService : Service() {
     private var wirelessTimeout: Runnable? = null
     private var reconnectUntil = 0L
 
+    // Bluetooth audio/call profiles can drop independently from the Wi-Fi Direct
+    // or USB data session. Keep retrying while the head-unit session is alive.
+    private var bluetoothReconnectAttempts = 0
+    private var bluetoothReconnectRunnable: Runnable? = null
+    private var bluetoothStreaming = false
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    bluetoothReconnectAttempts = 0
+                    bluetoothReconnectRunnable?.let { handler.removeCallbacks(it) }
+                    bluetoothReconnectRunnable = null
+                    wirelessLog.log("Bluetooth device connected")
+                }
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    if (bluetoothStreaming && !stopping) scheduleBluetoothReconnect()
+                }
+            }
+        }
+    }
+
     private val stateListener: (ConnectionSnapshot) -> Unit = {
+        sendBroadcast(Intent(WIDGET_REFRESH_ACTION).setPackage(packageName))
         updateNotification(it)
         // A reconnect that streams again refills the budget; a dead link never streams, so it still gives up.
         if (it.phase == ConnectionPhase.STREAMING && it.link == CarLink.WIRELESS && it.wireless != WirelessPhase.IDLE) {
             handler.post { onWirelessStreaming() }
         }
         if (it.phase == ConnectionPhase.STREAMING) {
-            handler.post { transportReconnectAttempts = 0 }
+            handler.post {
+                transportReconnectAttempts = 0
+                if (!bluetoothStreaming) {
+                    bluetoothStreaming = true
+                    bluetoothReconnectAttempts = 0
+                    // P0: route media/calls to the car once the session streams.
+                    BtAutoConnect.connectPairedCar(this) { com.aaconnector.diagnostics.DiagnosticLogger(this, "bt").log(it) }
+                }
+            }
             AppSettings.setCarConnectedOnce(this)
-            // P0: route media/calls to the car once the session streams.
-            BtAutoConnect.connectPairedCar(this) { com.aaconnector.diagnostics.DiagnosticLogger(this, "bt").log(it) }
+        } else if (bluetoothStreaming && it.phase == ConnectionPhase.DISCONNECTED && it.link == CarLink.NONE) {
+            handler.post { stopBluetoothReconnect() }
         }
     }
 
@@ -131,6 +164,16 @@ class UsbLinkForegroundService : Service() {
             addAction(Intent.ACTION_USER_PRESENT)
         })
         ConnectionStateHolder.addListener(stateListener)
+        val bluetoothFilter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(bluetoothReceiver, bluetoothFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(bluetoothReceiver, bluetoothFilter)
+        }
         val filter = IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(detachReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -278,6 +321,8 @@ class UsbLinkForegroundService : Service() {
         session?.stop()
         session = null
         ConnectionStateHolder.removeListener(stateListener)
+        stopBluetoothReconnect()
+        runCatching { unregisterReceiver(bluetoothReceiver) }
         detachStopRunnable?.let { handler.removeCallbacks(it) }
         detachStopRunnable = null
         runCatching { unregisterReceiver(detachReceiver) }
@@ -479,6 +524,37 @@ class UsbLinkForegroundService : Service() {
         sendHello(host.first, host.second)
     }
 
+    private fun scheduleBluetoothReconnect() {
+        if (!bluetoothStreaming || stopping || bluetoothReconnectRunnable != null) return
+        if (bluetoothReconnectAttempts >= MAX_BLUETOOTH_RECONNECT_ATTEMPTS) {
+            wirelessLog.log("Bluetooth reconnect gave up after $bluetoothReconnectAttempts attempts")
+            return
+        }
+        bluetoothReconnectAttempts++
+        val delayMs = BLUETOOTH_RECONNECT_DELAYS_MS[
+            minOf(bluetoothReconnectAttempts, BLUETOOTH_RECONNECT_DELAYS_MS.size) - 1
+        ]
+        wirelessLog.log("Bluetooth disconnected; retry $bluetoothReconnectAttempts in ${delayMs}ms")
+        val runnable = Runnable {
+            bluetoothReconnectRunnable = null
+            if (bluetoothStreaming && !stopping) {
+                BtAutoConnect.connectPairedCar(this) {
+                    com.aaconnector.diagnostics.DiagnosticLogger(this, "bt").log(it)
+                }
+                scheduleBluetoothReconnect()
+            }
+        }
+        bluetoothReconnectRunnable = runnable
+        handler.postDelayed(runnable, delayMs)
+    }
+
+    private fun stopBluetoothReconnect() {
+        bluetoothStreaming = false
+        bluetoothReconnectAttempts = 0
+        bluetoothReconnectRunnable?.let { handler.removeCallbacks(it) }
+        bluetoothReconnectRunnable = null
+    }
+
     private fun endWireless(phase: WirelessPhase) {
         wirelessLog.log("wireless ended: $phase")
         ConnectionStateHolder.update { it.copy(wireless = phase) }
@@ -572,6 +648,7 @@ class UsbLinkForegroundService : Service() {
     private fun cleanUp() {
         transportReconnectRunnable?.let { handler.removeCallbacks(it) }
         transportReconnectRunnable = null
+        stopBluetoothReconnect()
         closeWireless(disconnect = true)
         session?.stop()
         session = null
@@ -668,6 +745,8 @@ class UsbLinkForegroundService : Service() {
         private const val SEARCH_TIMEOUT_MS = 30_000L
         private const val CONNECT_TIMEOUT_MS = 30_000L
         private const val RECONNECT_WINDOW_MS = 120_000L
+        private const val MAX_BLUETOOTH_RECONNECT_ATTEMPTS = 6
+        private val BLUETOOTH_RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 10_000L, 20_000L, 30_000L, 60_000L)
         private const val HELLO_WAIT_MS = 3_000L
 
         const val ACTION_START_SNIFFER = "com.aaconnector.service.action.START_SNIFFER"

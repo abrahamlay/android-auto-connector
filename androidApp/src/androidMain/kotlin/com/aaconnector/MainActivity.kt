@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
 
         val app = application as ConnectorApplication
 
+        handleWidgetConnect(intent)
+
         // Wire USB detection into ConnectionManager
         app.connectionManager.isUsbAttached = { isUsbAccessoryConnected() }
 
@@ -61,8 +63,29 @@ class MainActivity : ComponentActivity() {
         app.connectionManager.connectAutoDetect()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetConnect(intent)
+    }
+
+    private fun handleWidgetConnect(intent: Intent?) {
+        if (intent?.action != ACTION_WIDGET_CONNECT) return
+        // Widget launches the Activity so the normal runtime-permission flow remains in control.
+        val missing = PermissionHelper.getMissingPermissions(this)
+        if (missing.isEmpty()) {
+            startAutoDetectService()
+        } else {
+            permissionLauncher.launch(missing)
+        }
+    }
+
     private fun isUsbAccessoryConnected(): Boolean {
         val usbManager = getSystemService(USB_SERVICE) as? UsbManager ?: return false
         return usbManager.accessoryList?.isNotEmpty() == true
+    }
+
+    companion object {
+        const val ACTION_WIDGET_CONNECT = "com.aaconnector.action.WIDGET_CONNECT"
     }
 }
