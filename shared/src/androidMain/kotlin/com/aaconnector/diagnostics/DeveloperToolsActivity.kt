@@ -56,8 +56,13 @@ class DeveloperToolsActivity : Activity() {
         root.addView(button("Car Preview") {
             startActivity(Intent(this@DeveloperToolsActivity, com.aaconnector.aa.AaPreviewActivity::class.java))
         })
-        root.addView(button("Connection diagnostics") {
-            startActivity(Intent(this@DeveloperToolsActivity, ConnectionDiagnosticsActivity::class.java))
+                root.addView(button("Connection diagnostics") {
+            try {
+                val cls = Class.forName("com.aaconnector.diagnostics.ConnectionDiagnosticsActivity")
+                startActivity(Intent(this@DeveloperToolsActivity, cls))
+            } catch (_: ClassNotFoundException) {
+                Toast.makeText(this, "Diagnostics not available", Toast.LENGTH_SHORT).show()
+            }
         })
         root.addView(button("Reset support asks") {
             com.aaconnector.settings.AppSettings.resetSupportAsks(this)

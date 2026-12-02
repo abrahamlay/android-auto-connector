@@ -46,6 +46,16 @@ class ConnectionManager(
         }
     }
 
+    /** Convenience: start USB connection with default transport info. */
+    fun connectUsb() {
+        connect(TransportInfo(isUsb = true))
+    }
+
+    /** Convenience: start wireless connection with default transport info. */
+    fun connectWireless() {
+        connect(TransportInfo(isUsb = false))
+    }
+
     fun disconnect() {
         router.stop()
         _state.value = ConnectionState.Idle

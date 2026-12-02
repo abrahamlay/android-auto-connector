@@ -65,7 +65,15 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />
-        </activity>
+                </activity>
+
+        <activity
+            android:name="com.aaconnector.settings.SettingsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name="com.aaconnector.diagnostics.ConnectionDiagnosticsActivity"
+            android:exported="false" />
 
         <service
             android:name="com.aaconnector.service.UsbLinkForegroundService"
