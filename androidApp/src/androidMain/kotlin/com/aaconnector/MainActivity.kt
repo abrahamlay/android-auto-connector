@@ -3,6 +3,7 @@ package com.aaconnector
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         val app = application as ConnectorApplication
 
         handleWidgetConnect(intent)
+        handleUsbAccessory(intent)
 
         // Wire USB detection into ConnectionManager
         app.connectionManager.isUsbAttached = { isUsbAccessoryConnected() }
@@ -72,17 +74,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startAutoDetectService() {
-        val intent = Intent(this, UsbLinkForegroundService::class.java)
-        startForegroundService(intent)
+        val accessory = (getSystemService(USB_SERVICE) as? UsbManager)?.accessoryList?.firstOrNull()
+        if (accessory != null) {
+            startAccessorySession(accessory)
+            return
+        }
+
+        val intent = Intent(this, UsbLinkForegroundService::class.java).apply {
+            action = UsbLinkForegroundService.ACTION_START_WIRELESS
+        }
+        try {
+            startForegroundService(intent)
+        } catch (e: RuntimeException) {
+            com.aaconnector.diagnostics.DiagnosticLogger(this, "phone").log("start wireless service failed: ${e.message}")
+        }
 
         val app = application as ConnectorApplication
         app.connectionManager.connectAutoDetect()
+    }
+
+    private fun startAccessorySession(accessory: UsbAccessory) {
+        val intent = Intent(this, UsbLinkForegroundService::class.java).apply {
+            action = UsbLinkForegroundService.ACTION_START_SESSION
+            putExtra(UsbManager.EXTRA_ACCESSORY, accessory)
+        }
+        try {
+            startForegroundService(intent)
+        } catch (e: RuntimeException) {
+            com.aaconnector.diagnostics.DiagnosticLogger(this, "phone").log("start USB service failed: ${e.message}")
+        }
+    }
+
+    private fun handleUsbAccessory(intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_ACCESSORY_ATTACHED) return
+        @Suppress("DEPRECATION")
+        val accessory = intent.getParcelableExtra<UsbAccessory>(UsbManager.EXTRA_ACCESSORY) ?: return
+        startAccessorySession(accessory)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleWidgetConnect(intent)
+        handleUsbAccessory(intent)
     }
 
     private fun handleWidgetConnect(intent: Intent?) {

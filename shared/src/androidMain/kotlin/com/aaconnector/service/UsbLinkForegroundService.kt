@@ -190,7 +190,21 @@ class UsbLinkForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.i(TAG, "onStartCommand: action=${intent?.action}")
+        if (intent?.action != ACTION_STOP) {
+            try {
+                startForegroundWithMic(wireless = intent?.action == ACTION_START_WIRELESS)
+            } catch (e: SecurityException) {
+                Log.e(TAG, "cannot promote foreground service", e)
+                ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = e.message ?: "Foreground service permission denied") }
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+        }
         when (intent?.action) {
+            null -> {
+                ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = "No connection action") }
+                stopSelfResult(startId)
+            }
             ACTION_START_SNIFFER -> handleStart(intent) { accessory -> beginSniffing(accessory) }
             ACTION_START_ADB_PROBE -> handleStart(intent) { accessory -> beginAdbProbe(accessory) }
             ACTION_START_SESSION -> {
@@ -202,7 +216,12 @@ class UsbLinkForegroundService : Service() {
                 val address = intent.getStringExtra(EXTRA_CAR_ADDRESS)
                 val target = address?.let { RememberedCar(intent.getStringExtra(EXTRA_CAR_NAME) ?: it, it) }
                     ?: AppSettings.wirelessCar(this)
-                beginWireless(target)
+                runCatching { beginWireless(target) }
+                    .onFailure { e ->
+                        Log.e(TAG, "wireless start failed", e)
+                        ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = e.message ?: "Wireless service failed") }
+                        stopSelfResult(startId)
+                    }
             }
             ACTION_STOP -> {
                 Log.i(TAG, "onStartCommand: ACTION_STOP")
