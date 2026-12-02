@@ -92,6 +92,7 @@ class UsbLinkForegroundService : Service() {
     private var bluetoothReconnectAttempts = 0
     private var bluetoothReconnectRunnable: Runnable? = null
     private var bluetoothStreaming = false
+    private var historySessionActive = false
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -118,6 +119,10 @@ class UsbLinkForegroundService : Service() {
         }
         if (it.phase == ConnectionPhase.STREAMING) {
             handler.post {
+                if (!historySessionActive) {
+                    com.aaconnector.diagnostics.ConnectionHistory.recordStart(this, it)
+                    historySessionActive = true
+                }
                 transportReconnectAttempts = 0
                 if (!bluetoothStreaming) {
                     bluetoothStreaming = true
@@ -612,6 +617,11 @@ class UsbLinkForegroundService : Service() {
             reason.startsWith("watchdog")
 
     private fun scheduleTransportReconnect() {
+        if (!AppSettings.autoReconnectUsb(this)) {
+            Log.i(TAG, "auto-reconnect disabled; stopping after transport failure")
+            stopSelfCleanly()
+            return
+        }
         val accessory = pendingAccessory ?: return
         val qd = accessory.manufacturer == QdTransport.MANUFACTURER
         // QDLink keeps trying while plugged in; an unplug still stops the service through detachReceiver.
@@ -646,6 +656,10 @@ class UsbLinkForegroundService : Service() {
     }
 
     private fun cleanUp() {
+        if (historySessionActive) {
+            com.aaconnector.diagnostics.ConnectionHistory.recordEnd(this, ConnectionStateHolder.snapshot)
+            historySessionActive = false
+        }
         transportReconnectRunnable?.let { handler.removeCallbacks(it) }
         transportReconnectRunnable = null
         stopBluetoothReconnect()

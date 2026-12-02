@@ -13,4 +13,6 @@
     <string name="widget_ready_detail">USB first, then wireless auto-detect</string>
     <string name="widget_wireless_ready">Wireless head unit remembered</string>
     <string name="widget_retry_detail">Tap Connect to try again</string>
+    <string name="tile_connect">Connect</string>
+    <string name="tile_disconnect">Disconnect</string>
 </resources>

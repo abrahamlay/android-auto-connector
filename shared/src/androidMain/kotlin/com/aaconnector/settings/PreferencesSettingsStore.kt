@@ -11,16 +11,25 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     private val prefs: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
     override fun getProfiles(): List<CarProfile> {
-        // TODO: full JSON serialization for profiles
-        return emptyList()
+        val raw = prefs.getString(PROFILES_KEY, null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                runCatching { decodeProfile(array.getJSONObject(index)) }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
     }
 
     override fun saveProfile(profile: CarProfile) {
-        // TODO: serialize to JSON and persist
+        val profiles = getProfiles().filterNot { it.id == profile.id } + profile
+        prefs.edit().putString(PROFILES_KEY, org.json.JSONArray(profiles.map(::encodeProfile)).toString()).apply()
     }
 
     override fun deleteProfile(id: String) {
-        // TODO: remove from serialized list
+        val profiles = getProfiles().filterNot { it.id == id }
+        prefs.edit().putString(PROFILES_KEY, org.json.JSONArray(profiles.map(::encodeProfile)).toString())
+            .removeIfActive(id)
+            .apply()
     }
 
     override fun getActiveProfileId(): String? =
@@ -56,5 +65,56 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
 
     override fun setVerboseLogging(value: Boolean) {
         prefs.edit().putBoolean("debug_verbose_logging", value).apply()
+    }
+
+    override fun isAutoReconnect(): Boolean =
+        prefs.getBoolean("auto_reconnect_usb", true)
+
+    override fun setAutoReconnect(value: Boolean) {
+        prefs.edit().putBoolean("auto_reconnect_usb", value).apply()
+    }
+
+    private fun encodeProfile(profile: CarProfile): org.json.JSONObject = org.json.JSONObject().apply {
+        put("id", profile.id)
+        put("name", profile.name)
+        put("macAddress", profile.macAddress)
+        profile.usbVidPid?.let {
+            put("usbVid", it.first)
+            put("usbPid", it.second)
+        }
+        put("resolutionWidth", profile.resolutionWidth)
+        put("resolutionHeight", profile.resolutionHeight)
+        put("frameRate", profile.frameRate)
+        put("bitrateKbps", profile.bitrateKbps)
+        put("orientation", profile.orientation.name)
+        put("fillMode", profile.fillMode.name)
+        put("audioRoute", profile.audioRoute)
+        put("adaptiveBitrate", profile.adaptiveBitrate)
+    }
+
+    private fun decodeProfile(json: org.json.JSONObject): CarProfile = CarProfile(
+        id = json.getString("id"),
+        name = json.getString("name"),
+        macAddress = json.optString("macAddress").takeUnless { it.isBlank() },
+        usbVidPid = if (json.has("usbVid") && json.has("usbPid")) {
+            json.getInt("usbVid") to json.getInt("usbPid")
+        } else null,
+        resolutionWidth = json.optInt("resolutionWidth", 1920),
+        resolutionHeight = json.optInt("resolutionHeight", 720),
+        frameRate = json.optInt("frameRate", 30),
+        bitrateKbps = json.optInt("bitrateKbps", 6000),
+        orientation = runCatching { CarProfile.Orientation.valueOf(json.optString("orientation", "AUTO")) }
+            .getOrDefault(CarProfile.Orientation.AUTO),
+        fillMode = runCatching { CarProfile.FillMode.valueOf(json.optString("fillMode", "FIT")) }
+            .getOrDefault(CarProfile.FillMode.FIT),
+        audioRoute = json.optString("audioRoute", "bt_preferred"),
+        adaptiveBitrate = json.optBoolean("adaptiveBitrate", true),
+    )
+
+    private fun SharedPreferences.Editor.removeIfActive(id: String): SharedPreferences.Editor =
+        if (getActiveProfileId() == id) remove("active_profile_id") else this
+
+    private companion object {
+        const val PROFILES_KEY = "car_profiles_json"
     }
 }

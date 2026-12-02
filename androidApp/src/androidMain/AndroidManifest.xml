@@ -80,6 +80,17 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|location" />
 
+        <service
+            android:name="com.aaconnector.tile.ConnectionTileService"
+            android:label="@string/app_name"
+            android:icon="@drawable/ic_stat_bridge"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name="com.aaconnector.widget.ConnectionWidgetProvider"
             android:exported="true">

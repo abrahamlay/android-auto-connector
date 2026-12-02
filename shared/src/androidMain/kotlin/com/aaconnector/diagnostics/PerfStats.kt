@@ -51,8 +51,11 @@ object PerfStats {
     fun recordMirrorFrame(size: Int) = mirror.record(size)
     fun recordAaFrame(size: Int) = aa.record(size)
 
-    /** P0: current mirror FPS for the adaptive bitrate watchdog. */
+    /** Current mirror FPS for the adaptive bitrate watchdog and diagnostics. */
     fun mirrorFps(): Float = mirror.fps
+    fun mirrorKbps(): Float = mirror.kbps
+    fun aaFps(): Float = aa.fps
+    fun aaKbps(): Float = aa.kbps
 
     fun summary(): String {
         val parts = mutableListOf<String>()

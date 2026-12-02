@@ -17,7 +17,11 @@ fun App(
     hasPermissions: () -> Boolean,
     onRequestPermissions: () -> Unit,
     onConnect: () -> Unit,
-    onDisconnect: () -> Unit
+    onDisconnect: () -> Unit,
+    diagnosticsData: () -> com.aaconnector.screens.DiagnosticsData = { com.aaconnector.screens.DiagnosticsData() },
+    onExportLogs: (() -> Unit)? = null,
+    onOpenBatterySettings: (() -> Unit)? = null,
+    onTestConnection: (() -> Unit)? = null,
 ) {
     var currentScreen by remember { mutableStateOf(Screen.Home) }
 
@@ -34,10 +38,14 @@ fun App(
             )
             Screen.Settings -> SettingsScreen(
                 store = settingsStore,
-                onBack = { currentScreen = Screen.Home }
+                onBack = { currentScreen = Screen.Home },
+                onOpenBatterySettings = { onOpenBatterySettings?.invoke() },
             )
             Screen.Diagnostics -> DiagnosticsScreen(
-                onBack = { currentScreen = Screen.Home }
+                onBack = { currentScreen = Screen.Home },
+                dataProvider = diagnosticsData,
+                onExportLogs = onExportLogs,
+                onTestConnection = onTestConnection,
             )
         }
     }

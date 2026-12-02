@@ -62,6 +62,14 @@ object AndroidAutoServer {
             Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val reconnect = PendingIntent.getActivity(
+            context,
+            REQUEST_RECONNECT,
+            Intent(Intent.ACTION_MAIN).setClassName(context.packageName, MAIN_ACTIVITY)
+                .setAction(ACTION_WIDGET_CONNECT)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val title = if (notResponding) R.string.notif_not_responding_title else R.string.notif_needs_tap_title
         val text = if (notResponding) R.string.notif_not_responding_text else R.string.notif_needs_tap_text
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -73,7 +81,8 @@ object AndroidAutoServer {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .setContentIntent(open ?: disconnect)
+            .setContentIntent(open ?: reconnect)
+            .addAction(0, context.getString(R.string.notif_reconnect), reconnect)
             .addAction(0, context.getString(R.string.notif_disconnect), disconnect)
             .apply {
                 if (open != null) addAction(0, context.getString(R.string.notif_open_aa), open)
@@ -86,6 +95,9 @@ object AndroidAutoServer {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
+    private const val MAIN_ACTIVITY = "com.aaconnector.MainActivity"
+    private const val ACTION_WIDGET_CONNECT = "com.aaconnector.action.WIDGET_CONNECT"
     private const val REQUEST_OPEN = 301
     private const val REQUEST_DISCONNECT = 302
+    private const val REQUEST_RECONNECT = 303
 }

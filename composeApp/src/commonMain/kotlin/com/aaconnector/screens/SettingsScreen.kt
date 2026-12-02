@@ -17,12 +17,91 @@ import com.aaconnector.settings.SettingsStore
 @Composable
 fun SettingsScreen(
     store: SettingsStore,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenBatterySettings: (() -> Unit)? = null,
 ) {
     var profiles by remember { mutableStateOf(store.getProfiles()) }
     var autoStart by remember { mutableStateOf(store.isAutoStartAAServer()) }
     var autoBt by remember { mutableStateOf(store.isAutoConnectBluetooth()) }
     var verbose by remember { mutableStateOf(store.isVerboseLogging()) }
+    var autoReconnect by remember { mutableStateOf(store.isAutoReconnect()) }
+    var showAddProfile by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf("") }
+    var editingProfile by remember { mutableStateOf<CarProfile?>(null) }
+    var deletingProfile by remember { mutableStateOf<CarProfile?>(null) }
+
+    editingProfile?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            title = { Text("Edit car profile") },
+            text = {
+                OutlinedTextField(
+                    value = profileName,
+                    onValueChange = { profileName = it },
+                    label = { Text("Car name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = profileName.trim()
+                    if (name.isNotEmpty()) {
+                        store.saveProfile(profile.copy(name = name))
+                        profiles = store.getProfiles()
+                        editingProfile = null
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingProfile = null }) { Text("Cancel") } },
+        )
+    }
+
+    deletingProfile?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { deletingProfile = null },
+            title = { Text("Delete ${profile.name}?") },
+            text = { Text("This saved profile will be removed.") },
+            confirmButton = {
+                Button(onClick = {
+                    store.deleteProfile(profile.id)
+                    profiles = store.getProfiles()
+                    deletingProfile = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deletingProfile = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (showAddProfile) {
+        AlertDialog(
+            onDismissRequest = { showAddProfile = false },
+            title = { Text("Add car profile") },
+            text = {
+                OutlinedTextField(
+                    value = profileName,
+                    onValueChange = { profileName = it },
+                    label = { Text("Car name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = profileName.trim()
+                    if (name.isNotEmpty()) {
+                        val profile = CarProfile(id = name.lowercase().replace("[^a-z0-9]+".toRegex(), "-").trim('-') + "-" + kotlin.random.Random.nextInt(1000, 9999), name = name)
+                        store.saveProfile(profile)
+                        profiles = store.getProfiles()
+                        store.setActiveProfileId(profile.id)
+                        profileName = ""
+                        showAddProfile = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProfile = false }) { Text("Cancel") }
+            },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -44,14 +123,24 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
             }
 
-            items(profiles) { profile ->
-                ProfileCard(profile, isActive = store.getActiveProfileId() == profile.id) {
-                    store.setActiveProfileId(profile.id)
-                }
+                    items(profiles) { profile ->
+                ProfileCard(
+                    profile = profile,
+                    isActive = store.getActiveProfileId() == profile.id,
+                    onActivate = {
+                        store.setActiveProfileId(profile.id)
+                        profiles = store.getProfiles()
+                    },
+                    onEdit = {
+                        profileName = profile.name
+                        editingProfile = profile
+                    },
+                    onDelete = { deletingProfile = profile },
+                )
             }
 
             item {
-                OutlinedButton(onClick = { /* navigate to create profile */ }) {
+                OutlinedButton(onClick = { showAddProfile = true }) {
                     Text("+ Add Car Profile")
                 }
             }
@@ -79,12 +168,30 @@ fun SettingsScreen(
                     verbose = it; store.setVerboseLogging(it)
                 }
             }
+
+            item {
+                SettingSwitch("Auto-reconnect", autoReconnect) {
+                    autoReconnect = it; store.setAutoReconnect(it)
+                }
+            }
+
+            item {
+                OutlinedButton(onClick = { onOpenBatterySettings?.invoke() }) {
+                    Text("Battery optimization settings")
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ProfileCard(profile: CarProfile, isActive: Boolean, onActivate: () -> Unit) {
+private fun ProfileCard(
+    profile: CarProfile,
+    isActive: Boolean,
+    onActivate: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = if (isActive) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -99,10 +206,16 @@ private fun ProfileCard(profile: CarProfile, isActive: Boolean, onActivate: () -
                 Text("${profile.resolutionWidth}x${profile.resolutionHeight} @ ${profile.frameRate}fps, ${profile.bitrateKbps}kbps",
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (!isActive) {
-                TextButton(onClick = onActivate) { Text("Use") }
-            } else {
-                Text("Active", color = MaterialTheme.colorScheme.primary)
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                if (!isActive) {
+                    TextButton(onClick = onActivate) { Text("Use") }
+                } else {
+                    Text("Active", color = MaterialTheme.colorScheme.primary)
+                }
+                Row {
+                    TextButton(onClick = onEdit) { Text("Edit") }
+                    TextButton(onClick = onDelete) { Text("Delete") }
+                }
             }
         }
     }

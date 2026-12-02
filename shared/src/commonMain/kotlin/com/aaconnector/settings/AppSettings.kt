@@ -40,4 +40,6 @@ interface SettingsStore {
     fun setAutoConnectBluetooth(value: Boolean)
     fun isVerboseLogging(): Boolean
     fun setVerboseLogging(value: Boolean)
+    fun isAutoReconnect(): Boolean
+    fun setAutoReconnect(value: Boolean)
 }
