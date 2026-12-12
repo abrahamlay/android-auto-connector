@@ -34,8 +34,6 @@ interface SettingsStore {
     fun setActiveProfileId(id: String)
     fun isSetupComplete(): Boolean
     fun setSetupComplete(value: Boolean)
-    fun isAutoStartAAServer(): Boolean
-    fun setAutoStartAAServer(value: Boolean)
     fun isAutoConnectBluetooth(): Boolean
     fun setAutoConnectBluetooth(value: Boolean)
     fun isVerboseLogging(): Boolean

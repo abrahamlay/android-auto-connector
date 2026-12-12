@@ -54,3 +54,7 @@ class UsbAccessoryConnection private constructor(
         }
     }
 }
+
+/** Match the attached accessory's descriptor without reading its permission-gated serial. */
+fun UsbAccessory.matchesDescriptor(other: UsbAccessory): Boolean =
+    manufacturer == other.manufacturer && model == other.model && version == other.version

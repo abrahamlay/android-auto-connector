@@ -9,6 +9,7 @@ sealed class ConnectionState {
     data object SearchingForCar : ConnectionState()
     data object ConnectingUsb : ConnectionState()
     data object ConnectingWireless : ConnectionState()
+    data object Reconnecting : ConnectionState()
     data object StartingAAServer : ConnectionState()
     data object Handshaking : ConnectionState()
     data class Connected(val mode: ConnectionMode, val carName: String) : ConnectionState()

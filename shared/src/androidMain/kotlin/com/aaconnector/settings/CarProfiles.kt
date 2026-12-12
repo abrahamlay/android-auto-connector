@@ -32,7 +32,7 @@ object CarProfiles {
     private fun logger(context: Context) = com.aaconnector.diagnostics.DiagnosticLogger(context, "car-profiles")
 
     fun listProfiles(context: Context): List<String> =
-        store(context).all.keys.sorted()
+        store(context).all.keys.filterNot { it == DEFAULT_KEY }.sorted()
 
     fun saveProfile(context: Context, name: String) {
         if (name.isBlank()) return
@@ -53,7 +53,7 @@ object CarProfiles {
     /** Returns false if [name] isn't a saved profile. */
     fun loadProfile(context: Context, name: String): Boolean {
         val json = store(context).getString(name, null) ?: return false
-        val snapshot = JSONObject(json)
+        val snapshot = runCatching { JSONObject(json) }.getOrNull() ?: return false
         val defaults = PreferenceManagerCompat.default(context)
         val editor = defaults.edit()
         for (key in PROFILE_KEYS) {

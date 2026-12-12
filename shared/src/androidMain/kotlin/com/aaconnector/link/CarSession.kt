@@ -7,6 +7,7 @@ import android.util.Log
 import com.aaconnector.aa.AndroidAutoServer
 import com.aaconnector.connection.ConnectionPhase
 import com.aaconnector.connection.ConnectionStateHolder
+import com.aaconnector.connection.ProjectionPhase
 
 import com.aaconnector.diagnostics.DiagnosticLogger
 import com.aaconnector.usb.UsbAccessoryConnection
@@ -17,6 +18,7 @@ import com.aaconnector.video.CarScreen
 import com.aaconnector.video.CarVideoEncoder
 import org.json.JSONObject
 import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One connection to the head unit: ADB transport, PXC control, mirror
@@ -27,8 +29,6 @@ class CarSession(
     private val accessory: UsbAccessory?,
     /** Wireless sessions hand the running Android Auto session to the next car link instead of closing it. */
     private val keepAndroidAuto: Boolean = false,
-    /** Once a month, a fresh connection shows the support page before Android Auto. */
-    private val showSupportPage: Boolean = false,
     private val onEnded: (String) -> Unit,
 ) : MirrorHost {
 
@@ -43,12 +43,23 @@ class CarSession(
 
     /** The driver left Android Auto on purpose; stay on Closed until they tap to reopen. */
     private fun closeAa() {
+        main.post { closeAndroidAutoOnMain() }
+    }
+
+    private fun closeAndroidAutoOnMain() {
+        if (released) return
+        openingThread?.interrupt()
+        openingThread = null
+        pollThread?.interrupt()
+        pollThread = null
         aaWatchdog.removeCallbacksAndMessages(null)
+        updateProjection(ProjectionPhase.IDLE)
         com.aaconnector.aa.AaSessionProbe.active?.stop()
         display.showStatus(CarScreen.CLOSED)
     }
 
-    @Volatile private var released = false
+    private val releaseClaimed = AtomicBoolean()
+    private val released: Boolean get() = releaseClaimed.get()
 
     private val frameLock = Any()
     @Volatile private var dataStream: MirrorStream? = null
@@ -64,7 +75,7 @@ class CarSession(
     fun start(): Boolean {
         val accessory = accessory ?: return false
         // P0: per-car video settings follow the connection.
-        com.aaconnector.settings.CarProfiles.applyDefaultIfAny(context)
+        com.aaconnector.settings.PreferencesSettingsStore(context).applyActiveProfile()
         val conn = UsbAccessoryConnection.open(context, accessory) ?: run {
             logger.log("openAccessory() returned null")
             return false
@@ -75,19 +86,31 @@ class CarSession(
                 accessoryModel = accessory.model, lastError = null)
         }
         features.start()
-        transport = if (accessory.manufacturer == QdTransport.MANUFACTURER) {
-            QdTransport(conn, logger, this, ::onTransportClosed).also { it.start() }
+        val link = if (accessory.manufacturer == QdTransport.MANUFACTURER) {
+            QdTransport(conn, logger, this, ::onTransportClosed)
         } else {
-            AdbTransport(conn, logger, channels(), ::onTransportClosed).also { it.start() }
+            AdbTransport(conn, logger, channels(), ::onTransportClosed)
+        }
+        transport = link
+        try {
+            when (link) {
+                is QdTransport -> link.start()
+                is AdbTransport -> link.start()
+            }
+        } catch (e: RuntimeException) {
+            conn.close()
+            throw e
         }
         return true
     }
 
-    /** The same channels over the car's Wi-Fi Direct TCP connections; the car shows up on its first CLIENT_INFO. */
-    fun startWireless() {
-        com.aaconnector.settings.CarProfiles.applyDefaultIfAny(context)
+    /** Opens every mirror port before asking the car to connect to them. */
+    fun startWireless(): Boolean {
+        com.aaconnector.settings.PreferencesSettingsStore(context).applyActiveProfile()
         features.start()
-        transport = SocketTransport(logger, channels(), ::onTransportClosed).also { it.start() }
+        val link = SocketTransport(logger, channels(), ::onTransportClosed)
+        transport = link
+        return link.start()
     }
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
@@ -105,14 +128,19 @@ class CarSession(
     }
 
     private fun onTransportClosed(reason: String) {
+        if (!releaseClaimed.compareAndSet(false, true)) return
         Log.i(TAG, "transport closed: $reason")
         release()
-        ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = reason) }
         onEnded(reason)
     }
 
     fun stop() {
-        transport?.stop("stopped by user") ?: release()
+        if (!releaseClaimed.compareAndSet(false, true)) return
+        try {
+            transport?.stop("stopped by user")
+        } finally {
+            release()
+        }
     }
 
     /** P0: adaptive bitrate sampler; restarted at each encoder (re)build. */
@@ -120,7 +148,7 @@ class CarSession(
 
     private fun startAdaptiveBitrate(enc: CarVideoEncoder, startKbps: Int) {
         if (!AppSettings.adaptiveBitrateEnabled(context)) return
-        AdaptiveBitrate.reset(startKbps / 1000)
+        AdaptiveBitrate.reset(startKbps)
         abrThread?.interrupt()
         abrThread = Thread({
             try {
@@ -138,15 +166,19 @@ class CarSession(
         abrThread = null
     }
 
+    @Synchronized
     private fun release() {
-        released = true
         aaWatchdog.removeCallbacksAndMessages(null)
+        watchdog.removeCallbacksAndMessages(null)
+        main.removeCallbacksAndMessages(null)
+        openingThread?.interrupt()
         pollThread?.interrupt()
         pollThread = null
         AndroidAutoServer.cancelNeedsTap(context)
         com.aaconnector.aa.AaReconnectBus.onVideoSettingsChanged = null
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
         if (!keepAndroidAuto) com.aaconnector.aa.AaSessionProbe.active?.stop()
+        videoProbe?.attachVideoSink(null)
         aaDecoder?.stop()
         aaDecoder = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
@@ -158,11 +190,12 @@ class CarSession(
     }
 
     private fun onClientInfo(info: JSONObject) {
+        if (released) return
         logger.log("Head unit: ${info.optString("HUName")} screenType=${info.optInt("screenType")} " +
             "mirror=${info.optBoolean("supportScreenMirroring")} touch=${info.optBoolean("supportScreenTouch")}")
         ConnectionStateHolder.update {
             val attached = if (it.phase == ConnectionPhase.DISCONNECTED || it.phase == ConnectionPhase.ERROR) ConnectionPhase.ATTACHED else it.phase
-            it.copy(carName = info.optString("carBrand").ifBlank { null }, phase = attached, lastError = null)
+            if (released) it else it.copy(carName = info.optString("carBrand").ifBlank { null }, phase = attached, lastError = null)
         }
     }
 
@@ -180,52 +213,54 @@ class CarSession(
      * carry audio to the car at all yet (not implemented anywhere, mirroring
      * included), so that's a separate, later piece of work.
      */
-    // `active` is null between an old probe stopping and the new one starting on the thread
-    // below, so two calls could race through; this flag closes that gap.
-    @Volatile private var openingAa = false
+    private var openingThread: Thread? = null
+    private var videoProbe: com.aaconnector.aa.AaSessionProbe? = null
 
     private fun openAndroidAuto() {
-        if (released) return
-        if (com.aaconnector.aa.AaSessionProbe.active != null) {
-            showAaSurface()
+        main.post {
+            if (released || openingThread != null) return@post
+            if (com.aaconnector.aa.AaSessionProbe.active != null) {
+                if (display.mode != CarDisplay.Mode.AA) showAaSurface()
+                return@post
+            }
+            pollThread?.interrupt()
+            pollThread = null
+            updateProjection(ProjectionPhase.STARTING)
+            display.showStatus(CarScreen.STARTING)
+            val worker = Thread({
+                try {
+                    val listening = AndroidAutoServer.isRunning()
+                    if (listening) Thread.sleep(2000)
+                    val current = Thread.currentThread()
+                    main.post { finishOpeningAa(current, listening) }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }, "AA-server-check")
+            openingThread = worker
+            worker.start()
+        }
+    }
+
+    private fun finishOpeningAa(worker: Thread, listening: Boolean) {
+        if (released || openingThread !== worker) return
+        openingThread = null
+        if (!listening) {
+            updateProjection(ProjectionPhase.WAITING)
+            display.showStatus(CarScreen.WAITING)
+            AndroidAutoServer.notifyNeedsTap(context)
+            startServerPoll(SERVER_POLL_MS)
             return
         }
-        synchronized(this) {
-            if (openingAa) {
-                logger.log("openAndroidAuto: already opening -- ignoring concurrent call")
-                return
-            }
-            openingAa = true
-        }
-        display.showStatus(CarScreen.STARTING)
-        logger.log("openAndroidAuto: checking 127.0.0.1:5277 before starting")
-        Thread({
-            if (!AndroidAutoServer.isRunning()) {
-                logger.log("openAndroidAuto: server not listening -- waiting for the driver to start it")
-                openingAa = false
-                main.post {
-                    if (released) return@post
-                    display.showStatus(CarScreen.WAITING)
-                    AndroidAutoServer.notifyNeedsTap(context)
-                    startServerPoll(SERVER_POLL_MS)
-                }
-                return@Thread
-            }
-            // Gearhead tears down the previous session for ~2s after an exit; don't race it.
-            Thread.sleep(2000)
-            if (!mayAutoOpenAa(released, display.screen)) {
-                logger.log("openAndroidAuto: unplugged or closed while starting -- not opening")
-                openingAa = false
-                return@Thread
-            }
-            logger.log("openAndroidAuto: starting AA session probe")
-            val probe = com.aaconnector.aa.AaSessionProbe(context)
-            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
-            probe.onGaveUp = { main.post { onAaNotResponding() } }
-            probe.start()
-            openingAa = false
-            main.post { if (!released) showAaSurface() }
-        }, "AA-server-check").start()
+        val probe = com.aaconnector.aa.AaSessionProbe(context)
+        probe.onEstablished = { if (!released) AndroidAutoServer.cancelNeedsTap(context) }
+        probe.onGaveUp = { main.post { if (videoProbe === probe) onAaNotResponding() } }
+        probe.start()
+        showAaSurface()
+    }
+
+    private fun updateProjection(phase: ProjectionPhase) {
+        ConnectionStateHolder.update { if (released) it else it.copy(projection = phase) }
     }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -234,7 +269,8 @@ class CarSession(
     /** Server listening but every handshake failed: tell the driver, keep retrying. */
     private fun onAaNotResponding() {
         if (!mayAutoOpenAa(released, display.screen)) return
-        logger.log("AA handshake retries used up -- server not responding")
+        logger.log("Android Auto video unavailable")
+        updateProjection(ProjectionPhase.FAILED)
         display.showStatus(CarScreen.NOT_RESPONDING)
         AndroidAutoServer.notifyNeedsTap(context, notResponding = true)
         startServerPoll(NOT_RESPONDING_RETRY_MS)
@@ -300,6 +336,7 @@ class CarSession(
 
     private val aaWatchdogTick = object : Runnable {
         override fun run() {
+            if (released) return
             logStats()
             val probe = com.aaconnector.aa.AaSessionProbe.active
             if (!helpedMarked && display.mode == CarDisplay.Mode.AA && probe?.hasReceivedVideo == true) {
@@ -311,6 +348,7 @@ class CarSession(
                     // Session ended on its own (AA's Exit sends SHUTDOWN_REQUEST); don't leave a frozen frame up.
                     logger.log("AA watchdog: session ended on its own -- showing Closed")
                     watchdogRestartStreak = 0
+                    updateProjection(ProjectionPhase.IDLE)
                     display.showStatus(CarScreen.CLOSED)
                 } else {
                     val staleMs = System.currentTimeMillis() - probe.lastVideoFrameAt
@@ -330,7 +368,7 @@ class CarSession(
                         aaWatchdog.postDelayed(this, AA_WATCHDOG_CHECK_MS)
                         return
                     }
-                    if (!probe.hasReceivedVideo) {
+                    if (ConnectionStateHolder.snapshot.projection != ProjectionPhase.READY) {
                         val startupMs = staleMs
                         if (startupMs > AA_WATCHDOG_STARTUP_MS) {
                             // The server accepts but never answers ("goes deaf"); say so instead of a black screen.
@@ -393,17 +431,34 @@ class CarSession(
         // A restart dismisses the old presentation while staying in AA; only a real exit
         // (showStatus sets mode away from AA first) should stop the probe in onSurface(null).
         val myProbe = com.aaconnector.aa.AaSessionProbe.active
+        videoProbe = myProbe
+        updateProjection(ProjectionPhase.STARTING)
+        aaWatchdog.postDelayed({
+            if (!released && videoProbe === myProbe && ConnectionStateHolder.snapshot.projection == ProjectionPhase.STARTING) {
+                logger.log("No decoded Android Auto video within the startup timeout")
+                myProbe?.stop()
+                onAaNotResponding()
+            }
+        }, AA_WATCHDOG_STARTUP_MS)
         display.showAa(
             videoWidth = config.resolution.width,
             videoHeight = config.resolution.height,
             widthMargin = config.widthMargin,
             heightMargin = config.heightMargin,
+            onFirstFrame = { if (videoProbe === myProbe) updateProjection(ProjectionPhase.READY) },
             onSurface = { surface ->
                 if (surface != null) {
                     val dec = com.aaconnector.aa.AaVideoDecoder(config.resolution.width, config.resolution.height)
-                    dec.start(surface)
-                    aaDecoder = dec
-                    myProbe?.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+                    if (!released && videoProbe === myProbe) {
+                        runCatching { dec.start(surface) }.onSuccess {
+                            aaDecoder = dec
+                            myProbe?.attachVideoSink(dec::feed)
+                        }.onFailure {
+                            logger.log("Android Auto decoder could not start: $it")
+                            myProbe?.stop()
+                            main.post { onAaNotResponding() }
+                        }
+                    }
                 } else {
                     // End the session for real when leaving AA, not on a restart's teardown.
                     if (display.mode != com.aaconnector.video.CarDisplay.Mode.AA &&
@@ -411,6 +466,7 @@ class CarSession(
                     ) {
                         myProbe?.stop()
                     }
+                    myProbe?.attachVideoSink(null)
                     aaDecoder?.stop()
                     aaDecoder = null
                 }
@@ -423,7 +479,9 @@ class CarSession(
 
     // --- MirrorHost ---
 
+    @Synchronized
     override fun onCaptureConfig(config: CaptureConfig) {
+        if (released) return
         val previous = this.config
         this.config = config
         CarScreenInfo.update(config.width, config.height)
@@ -446,11 +504,23 @@ class CarSession(
         }
         lastBitRate = bitRate
         encoder?.release()
-        val enc = CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, ::onEncodedFrame, logger::log)
-        try {
-            enc.start()
+        encoder = null
+        val enc = try {
+            CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, ::onEncodedFrame, logger::log).also {
+                try {
+                    it.start()
+                } catch (error: Exception) {
+                    it.release()
+                    throw error
+                }
+            }
         } catch (e: Exception) {
             logger.log("encoder start failed: $e")
+            ConnectionStateHolder.update { it.copy(lastError = "Encoder video gagal dimulai.") }
+            return
+        }
+        if (released) {
+            enc.release()
             return
         }
         synchronized(frameLock) {
@@ -464,14 +534,7 @@ class CarSession(
         // First point the car display exists; once per session, since every CONFIG_CAPTURE lands here.
         if (!autoLaunchedAa) {
             autoLaunchedAa = true
-            // Re-checked here: wireless reaches this point seconds after the user may have tapped «دعمت قبل كده».
-            if (showSupportPage && !com.aaconnector.settings.AppSettings.supported(context)) {
-                logger.log("showing the monthly support page before Android Auto")
-                com.aaconnector.settings.AppSettings.setSupportCarPageShownAt(context, System.currentTimeMillis())
-                display.showStatus(CarScreen.SUPPORT)
-            } else {
-                openAndroidAuto()
-            }
+            openAndroidAuto()
         }
     }
 
@@ -497,6 +560,7 @@ class CarSession(
     }
 
     override fun onDataStreamOpen(stream: MirrorStream) {
+        if (released) return
         synchronized(frameLock) {
             dataStream = stream
             configSent = false
@@ -505,13 +569,20 @@ class CarSession(
             pullQueue.clear()
         }
         logger.log("data stream open; encoded so far=$framesEncoded, requesting keyframe")
-        ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.STREAMING) }
         encoder?.requestKeyFrame()
         display.redraw()
     }
 
     override fun onDataStreamClosed(stream: MirrorStream) {
-        synchronized(frameLock) { if (dataStream === stream) dataStream = null }
+        val wasActive = synchronized(frameLock) {
+            if (dataStream !== stream) false else {
+                dataStream = null
+                true
+            }
+        }
+        if (wasActive) ConnectionStateHolder.update {
+            if (!released && it.phase == ConnectionPhase.STREAMING) it.copy(phase = ConnectionPhase.ATTACHED) else it
+        }
         logger.log("data stream closed; requests=$frameRequests sent=$framesSent encoded=$framesEncoded")
     }
 
@@ -559,10 +630,14 @@ class CarSession(
             stream.write(MirrorDataChannel.frame(frame))
         }
         framesSent++
+        if (!released && ConnectionStateHolder.snapshot.phase != ConnectionPhase.STREAMING) {
+            ConnectionStateHolder.update { if (released) it else it.copy(phase = ConnectionPhase.STREAMING, lastError = null) }
+        }
         if (framesSent <= 3 || framesSent % 300 == 0L) logger.log("frame sent #$framesSent (${frame.size} bytes)")
     }
 
     private fun onEncodedFrame(data: ByteArray, isConfig: Boolean, isKey: Boolean) {
+        if (released) return
         framesEncoded++
         if (!isConfig) com.aaconnector.diagnostics.PerfStats.recordMirrorFrame(data.size)
         if (framesEncoded <= 2) logger.log("encoder output #$framesEncoded config=$isConfig key=$isKey ${data.size} bytes")

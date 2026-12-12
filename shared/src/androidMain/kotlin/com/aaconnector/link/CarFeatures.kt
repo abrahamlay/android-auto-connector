@@ -30,13 +30,16 @@ class CarFeatures(private val context: Context) {
     fun start() {
         if (started || !hasLocation()) return
         val lm = context.getSystemService(LocationManager::class.java)
-        try {
-            lm.getProviders(true).forEach { p ->
+        started = true
+        lm.getProviders(true).forEach { p ->
+            try {
                 lm.getLastKnownLocation(p)?.let { if (last == null || it.time > last!!.time) last = it }
                 lm.requestLocationUpdates(p, 1000L, 0f, listener, Looper.getMainLooper())
+            } catch (_: SecurityException) {
+                // Permission can change between checking it and registering this provider.
+            } catch (_: IllegalArgumentException) {
+                // This provider disappeared before it could be registered.
             }
-            started = true
-        } catch (_: SecurityException) {
         }
     }
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <cache-path name="reports" path="reports/" />
     <cache-path name="crash_logs" path="crash_logs/" />
     <external-files-path name="exports" path="exports/" />
 </paths>

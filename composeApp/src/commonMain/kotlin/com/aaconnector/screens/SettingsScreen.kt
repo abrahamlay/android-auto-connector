@@ -3,6 +3,10 @@ package com.aaconnector.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,39 +25,23 @@ fun SettingsScreen(
     onOpenBatterySettings: (() -> Unit)? = null,
 ) {
     var profiles by remember { mutableStateOf(store.getProfiles()) }
-    var autoStart by remember { mutableStateOf(store.isAutoStartAAServer()) }
+    var activeId by remember { mutableStateOf(store.getActiveProfileId()) }
     var autoBt by remember { mutableStateOf(store.isAutoConnectBluetooth()) }
     var verbose by remember { mutableStateOf(store.isVerboseLogging()) }
     var autoReconnect by remember { mutableStateOf(store.isAutoReconnect()) }
-    var showAddProfile by remember { mutableStateOf(false) }
-    var profileName by remember { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<CarProfile?>(null) }
     var deletingProfile by remember { mutableStateOf<CarProfile?>(null) }
 
     editingProfile?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { editingProfile = null },
-            title = { Text("Edit car profile") },
-            text = {
-                OutlinedTextField(
-                    value = profileName,
-                    onValueChange = { profileName = it },
-                    label = { Text("Car name") },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val name = profileName.trim()
-                    if (name.isNotEmpty()) {
-                        store.saveProfile(profile.copy(name = name))
-                        profiles = store.getProfiles()
-                        editingProfile = null
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editingProfile = null }) { Text("Cancel") } },
-        )
+        EditProfileDialog(profile, onDismiss = { editingProfile = null }) { updated ->
+            store.saveProfile(updated)
+            if (profile.name.isBlank()) {
+                store.setActiveProfileId(updated.id)
+                activeId = updated.id
+            }
+            profiles = store.getProfiles()
+            editingProfile = null
+        }
     }
 
     deletingProfile?.let { profile ->
@@ -65,41 +53,11 @@ fun SettingsScreen(
                 Button(onClick = {
                     store.deleteProfile(profile.id)
                     profiles = store.getProfiles()
+                    activeId = store.getActiveProfileId()
                     deletingProfile = null
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deletingProfile = null }) { Text("Cancel") } },
-        )
-    }
-
-    if (showAddProfile) {
-        AlertDialog(
-            onDismissRequest = { showAddProfile = false },
-            title = { Text("Add car profile") },
-            text = {
-                OutlinedTextField(
-                    value = profileName,
-                    onValueChange = { profileName = it },
-                    label = { Text("Car name") },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val name = profileName.trim()
-                    if (name.isNotEmpty()) {
-                        val profile = CarProfile(id = name.lowercase().replace("[^a-z0-9]+".toRegex(), "-").trim('-') + "-" + kotlin.random.Random.nextInt(1000, 9999), name = name)
-                        store.saveProfile(profile)
-                        profiles = store.getProfiles()
-                        store.setActiveProfileId(profile.id)
-                        profileName = ""
-                        showAddProfile = false
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddProfile = false }) { Text("Cancel") }
-            },
         )
     }
 
@@ -119,28 +77,27 @@ fun SettingsScreen(
         ) {
             item {
                 Text("Car Profiles", style = MaterialTheme.typography.titleLarge)
-                Text("Each car remembers its own resolution, bitrate, and audio settings.")
+                Text("The selected profile applies on the next connection. HUD validation is Coming Soon.")
                 Spacer(Modifier.height(8.dp))
             }
 
-                    items(profiles) { profile ->
+            items(profiles, key = { it.id }) { profile ->
                 ProfileCard(
                     profile = profile,
-                    isActive = store.getActiveProfileId() == profile.id,
+                    isActive = activeId == profile.id,
                     onActivate = {
                         store.setActiveProfileId(profile.id)
-                        profiles = store.getProfiles()
+                        activeId = profile.id
                     },
-                    onEdit = {
-                        profileName = profile.name
-                        editingProfile = profile
-                    },
+                    onEdit = { editingProfile = profile },
                     onDelete = { deletingProfile = profile },
                 )
             }
 
             item {
-                OutlinedButton(onClick = { showAddProfile = true }) {
+                OutlinedButton(onClick = {
+                    editingProfile = CarProfile(id = kotlin.random.Random.nextLong().toString(), name = "")
+                }) {
                     Text("+ Add Car Profile")
                 }
             }
@@ -152,13 +109,7 @@ fun SettingsScreen(
             }
 
             item {
-                SettingSwitch("Auto-start AA Server on boot", autoStart) {
-                    autoStart = it; store.setAutoStartAAServer(it)
-                }
-            }
-
-            item {
-                SettingSwitch("Auto-connect Bluetooth", autoBt) {
+                SettingSwitch("Auto-connect car audio", autoBt) {
                     autoBt = it; store.setAutoConnectBluetooth(it)
                 }
             }
@@ -182,6 +133,55 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun EditProfileDialog(
+    profile: CarProfile,
+    onDismiss: () -> Unit,
+    onSave: (CarProfile) -> Unit,
+) {
+    var name by remember(profile) { mutableStateOf(profile.name) }
+    var width by remember(profile) { mutableStateOf(profile.resolutionWidth.toString()) }
+    var height by remember(profile) { mutableStateOf(profile.resolutionHeight.toString()) }
+    var fps by remember(profile) { mutableStateOf(profile.frameRate.toString()) }
+    var bitrate by remember(profile) { mutableStateOf(profile.bitrateKbps.toString()) }
+    var adaptive by remember(profile) { mutableStateOf(profile.adaptiveBitrate) }
+    val w = width.toIntOrNull()?.takeIf { it in 640..3840 }
+    val h = height.toIntOrNull()?.takeIf { it in 360..2160 }
+    val rate = fps.toIntOrNull()?.takeIf { it in 24..60 }
+    val kbps = bitrate.toIntOrNull()?.takeIf { it in 1000..10000 }
+    val numericKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (profile.name.isBlank()) "Add car profile" else "Edit car profile") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Car name") }, singleLine = true)
+                OutlinedTextField(width, { width = it }, label = { Text("Width (640–3840)") }, singleLine = true,
+                    keyboardOptions = numericKeyboard, isError = w == null)
+                OutlinedTextField(height, { height = it }, label = { Text("Height (360–2160)") }, singleLine = true,
+                    keyboardOptions = numericKeyboard, isError = h == null)
+                OutlinedTextField(fps, { fps = it }, label = { Text("Frame rate (24–60)") }, singleLine = true,
+                    keyboardOptions = numericKeyboard, isError = rate == null)
+                OutlinedTextField(bitrate, { bitrate = it }, label = { Text("Bitrate (1000–10000 kbps)") }, singleLine = true,
+                    keyboardOptions = numericKeyboard, isError = kbps == null)
+                SettingSwitch("Adaptive bitrate", adaptive) { adaptive = it }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && w != null && h != null && rate != null && kbps != null,
+                onClick = {
+                    if (w != null && h != null && rate != null && kbps != null) {
+                        onSave(profile.copy(name = name.trim(), resolutionWidth = w, resolutionHeight = h,
+                            frameRate = rate, bitrateKbps = kbps, adaptiveBitrate = adaptive))
+                    }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

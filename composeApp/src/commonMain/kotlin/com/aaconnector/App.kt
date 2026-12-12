@@ -1,7 +1,7 @@
 package com.aaconnector
 
 import androidx.compose.runtime.*
-import com.aaconnector.connection.ConnectionManager
+import com.aaconnector.connection.ConnectionState
 import com.aaconnector.screens.DiagnosticsScreen
 import com.aaconnector.screens.HomeScreen
 import com.aaconnector.screens.SettingsScreen
@@ -12,9 +12,17 @@ enum class Screen { Home, Settings, Diagnostics }
 
 @Composable
 fun App(
-    connectionManager: ConnectionManager,
+    screen: Screen,
+    onNavigate: (Screen) -> Unit,
+    state: ConnectionState,
+    projectionStatus: String?,
+    peers: List<Pair<String, String>>,
+    onSelectHeadUnit: (String) -> Unit,
     settingsStore: SettingsStore,
-    hasPermissions: () -> Boolean,
+    missingPermissions: List<String>,
+    requestingUsb: Boolean,
+    onOpenAppSettings: () -> Unit,
+    onOpenAndroidAutoSettings: () -> Unit,
     onRequestPermissions: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -23,26 +31,30 @@ fun App(
     onOpenBatterySettings: (() -> Unit)? = null,
     onTestConnection: (() -> Unit)? = null,
 ) {
-    var currentScreen by remember { mutableStateOf(Screen.Home) }
-
     AppTheme {
-        when (currentScreen) {
+        when (screen) {
             Screen.Home -> HomeScreen(
-                manager = connectionManager,
-                hasPermissions = hasPermissions,
+                state = state,
+                projectionStatus = projectionStatus,
+                peers = peers,
+                onSelectHeadUnit = onSelectHeadUnit,
+                requestingUsb = requestingUsb,
+                missingPermissions = missingPermissions,
+                onOpenAppSettings = onOpenAppSettings,
+                onOpenAndroidAutoSettings = onOpenAndroidAutoSettings,
                 onRequestPermissions = onRequestPermissions,
                 onConnect = onConnect,
                 onDisconnect = onDisconnect,
-                onNavigateSettings = { currentScreen = Screen.Settings },
-                onNavigateDiagnostics = { currentScreen = Screen.Diagnostics }
+                onNavigateSettings = { onNavigate(Screen.Settings) },
+                onNavigateDiagnostics = { onNavigate(Screen.Diagnostics) }
             )
             Screen.Settings -> SettingsScreen(
                 store = settingsStore,
-                onBack = { currentScreen = Screen.Home },
+                onBack = { onNavigate(Screen.Home) },
                 onOpenBatterySettings = { onOpenBatterySettings?.invoke() },
             )
             Screen.Diagnostics -> DiagnosticsScreen(
-                onBack = { currentScreen = Screen.Home },
+                onBack = { onNavigate(Screen.Home) },
                 dataProvider = diagnosticsData,
                 onExportLogs = onExportLogs,
                 onTestConnection = onTestConnection,

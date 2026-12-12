@@ -51,6 +51,7 @@ fun StatusIndicator(state: ConnectionState, modifier: Modifier = Modifier) {
 }
 
 private fun isInProgress(state: ConnectionState): Boolean = when (state) {
+    ConnectionState.Reconnecting,
     is ConnectionState.SearchingForCar,
     is ConnectionState.ConnectingUsb,
     is ConnectionState.ConnectingWireless,
@@ -60,6 +61,7 @@ private fun isInProgress(state: ConnectionState): Boolean = when (state) {
 }
 
 private fun statusInfo(state: ConnectionState): Pair<Color, String> = when (state) {
+    ConnectionState.Reconnecting -> Color(0xFFFFA000) to "Menghubungkan ulang…"
     is ConnectionState.Idle -> Color.Gray to "Siap terhubung"
     is ConnectionState.SearchingForCar -> Color(0xFFFFA000) to "Mencari head unit..."
     is ConnectionState.ConnectingUsb -> Color(0xFF0288D1) to "Menghubungkan via USB..."

@@ -32,6 +32,16 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         stop()
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
         val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        codec = c
+        try {
+            configure(c, surface, format)
+        } catch (error: Exception) {
+            stop()
+            throw error
+        }
+    }
+
+    private fun configure(c: MediaCodec, surface: Surface, format: MediaFormat) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             c.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
@@ -40,6 +50,7 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         }
         val inputs = LinkedBlockingQueue<Int>()
         val t = HandlerThread("AaVideoDecoder", Process.THREAD_PRIORITY_URGENT_DISPLAY).also { it.start() }
+        thread = t
         // Async mode shows each frame as soon as it's decoded, instead of when the next frame is fed in.
         c.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
@@ -58,8 +69,6 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         }, Handler(t.looper))
         c.configure(format, surface, null, 0)
         c.start()
-        codec = c
-        thread = t
         freeInputs = inputs
     }
 

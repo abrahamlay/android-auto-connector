@@ -2,6 +2,8 @@ package com.aaconnector.connection
 
 import com.aaconnector.wireless.NearbyDevice
 import com.aaconnector.wireless.RememberedCar
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Lifecycle state of the USB link to the head unit. Shared between the
@@ -17,6 +19,8 @@ enum class ConnectionPhase {
     ERROR,
 }
 
+enum class ProjectionPhase { IDLE, STARTING, WAITING, READY, FAILED }
+
 enum class CarLink { NONE, CABLE, WIRELESS }
 
 /** Wireless progress for Home; IDLE once connected or when nothing is happening. */
@@ -24,6 +28,8 @@ enum class WirelessPhase { IDLE, SEARCHING, CONNECTING, NOT_FOUND, FAILED, RECON
 
 data class ConnectionSnapshot(
     val phase: ConnectionPhase = ConnectionPhase.DISCONNECTED,
+    val projection: ProjectionPhase = ProjectionPhase.IDLE,
+    val peers: List<NearbyDevice> = emptyList(),
     val accessoryManufacturer: String? = null,
     val accessoryModel: String? = null,
     val bytesRead: Long = 0,
@@ -46,16 +52,19 @@ data class ConnectionSnapshot(
  * still an early scaffold.
  */
 object ConnectionStateHolder {
-    @Volatile
-    var snapshot: ConnectionSnapshot = ConnectionSnapshot()
-        private set
+    private val current = MutableStateFlow(ConnectionSnapshot())
+    val snapshots = current.asStateFlow()
+    val snapshot: ConnectionSnapshot get() = current.value
 
     private val listeners = mutableListOf<(ConnectionSnapshot) -> Unit>()
 
     @Synchronized
     fun update(transform: (ConnectionSnapshot) -> ConnectionSnapshot) {
-        snapshot = transform(snapshot)
-        listeners.toList().forEach { it(snapshot) }
+        val previous = snapshot
+        val next = transform(previous)
+        if (next == previous) return
+        current.value = next
+        listeners.toList().forEach { it(next) }
     }
 
     @Synchronized

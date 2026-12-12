@@ -36,11 +36,14 @@ class WirelessLink(
         fun onCarReachable(host: String, local: InetAddress?)
         fun onGroupLost()
         fun onWifiOff()
+        fun onUnavailable()
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val manager = context.getSystemService(WifiP2pManager::class.java)
-    private val channel = manager.initialize(context, Looper.getMainLooper(), null)
+    private val manager = checkNotNull(context.getSystemService(WifiP2pManager::class.java)) { "Wi-Fi Direct unavailable" }
+    private val channel = checkNotNull(manager.initialize(context, Looper.getMainLooper()) {
+        if (!closed) listener.onUnavailable()
+    }) { "Could not open Wi-Fi Direct channel" }
     private val nsd = context.getSystemService(NsdManager::class.java)
     private var nsdListener: NsdManager.DiscoveryListener? = null
     private val seen = HashMap<String, WifiP2pDevice>()
@@ -57,8 +60,8 @@ class WirelessLink(
                         logger.log("Wi-Fi Direct off")
                         listener.onWifiOff()
                     }
-                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> manager.requestPeers(channel, ::onPeerList)
-                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> manager.requestConnectionInfo(channel, ::onConnectionInfo)
+                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> wifiOperation { manager.requestConnectionInfo(channel, ::onConnectionInfo) }
             }
         }
     }
@@ -66,8 +69,8 @@ class WirelessLink(
     private val rescan = object : Runnable {
         override fun run() {
             if (!scanning || closed) return
-            manager.discoverPeers(channel, logged("scan"))
-            main.postDelayed(this, RESCAN_MS)
+            wifiOperation { manager.discoverPeers(channel, logged("scan")) }
+            if (!closed) main.postDelayed(this, RESCAN_MS)
         }
     }
 
@@ -88,7 +91,8 @@ class WirelessLink(
     fun scan() {
         if (scanning || closed) return
         scanning = true
-        rescan.run()
+        main.post(rescan)
+        requestPeers()
     }
 
     fun connect(address: String) {
@@ -100,11 +104,12 @@ class WirelessLink(
             if (device == null || device.wpsPbcSupported()) wps.setup = WpsInfo.PBC
         }
         logger.log("connecting to ${device?.deviceName ?: address}")
-        manager.connect(channel, config, logged("connect"))
+        wifiOperation { manager.connect(channel, config, logged("connect")) }
     }
 
     fun disconnect() {
-        manager.removeGroup(channel, logged("disconnect"))
+        runCatching { manager.cancelConnect(channel, null) }
+        runCatching { manager.removeGroup(channel, logged("disconnect")) }
     }
 
     fun close() {
@@ -113,7 +118,8 @@ class WirelessLink(
         stopScanning()
         stopNsd()
         runCatching { context.unregisterReceiver(receiver) }
-        runCatching { channel.close() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) runCatching { channel.close() }
+        seen.clear()
     }
 
     private fun stopScanning() {
@@ -121,7 +127,21 @@ class WirelessLink(
         main.removeCallbacks(rescan)
     }
 
+    private fun requestPeers() = wifiOperation { manager.requestPeers(channel, ::onPeerList) }
+
+    private inline fun wifiOperation(operation: () -> Unit) {
+        if (closed) return
+        try {
+            operation()
+        } catch (e: RuntimeException) {
+            logger.log("Wi-Fi Direct unavailable: ${e.message}")
+            main.post { if (!closed) listener.onUnavailable() }
+        }
+    }
+
     private fun onPeerList(list: WifiP2pDeviceList) {
+        if (closed) return
+        seen.clear()
         val peers = list.deviceList.filter { !it.deviceName.isNullOrBlank() }.map { d ->
             seen[d.deviceAddress] = d
             // Every drive's log shows whether the car's address changes after a restart.
@@ -158,6 +178,7 @@ class WirelessLink(
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
             override fun onServiceLost(s: NsdServiceInfo) {}
             override fun onServiceFound(s: NsdServiceInfo) {
+                val discovery = this
                 @Suppress("DEPRECATION")
                 nsd.resolveService(s, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(s: NsdServiceInfo, code: Int) = logger.log("mDNS: resolve failed $code")
@@ -165,16 +186,17 @@ class WirelessLink(
                         @Suppress("DEPRECATION")
                         val host = s.host?.hostAddress ?: return
                         logger.log("mDNS: '${s.serviceName}' at $host:${s.port}")
-                        if (!reported && !closed) {
+                        main.post {
+                            if (closed || !groupFormed || nsdListener !== discovery || reported) return@post
                             reported = true
-                            main.post { listener.onCarReachable(host, p2pAddress()) }
+                            listener.onCarReachable(host, p2pAddress())
                         }
                     }
                 })
             }
         }
-        nsd.discoverServices("_EasyConn._tcp.", NsdManager.PROTOCOL_DNS_SD, l)
         nsdListener = l
+        wifiOperation { nsd.discoverServices("_EasyConn._tcp.", NsdManager.PROTOCOL_DNS_SD, l) }
     }
 
     private fun stopNsd() {

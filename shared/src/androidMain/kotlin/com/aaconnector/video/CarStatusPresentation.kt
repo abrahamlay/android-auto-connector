@@ -56,10 +56,12 @@ class CarStatusPresentation(
             CarScreen.WAITING -> {
                 column.addView(text(R.string.car_waiting_body, 18f, MUTED))
                 column.addView(menuHint(R.string.menu_start_server))
+                column.addView(openButton(R.string.car_retry), spaced())
             }
             CarScreen.NOT_RESPONDING -> {
                 column.addView(text(R.string.car_not_responding_body, 18f, MUTED))
                 column.addView(menuHint(R.string.menu_stop_server, R.string.menu_start_server))
+                column.addView(openButton(R.string.car_retry), spaced())
             }
             CarScreen.STARTING -> column.addView(
                 ProgressBar(context).apply { indeterminateTintList = ColorStateList.valueOf(ACCENT) },

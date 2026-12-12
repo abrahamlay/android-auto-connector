@@ -1,6 +1,8 @@
 package com.aaconnector.link
 
 import android.os.Process
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import com.aaconnector.diagnostics.DiagnosticLogger
 import com.aaconnector.usb.UsbAccessoryConnection
@@ -133,7 +135,7 @@ class AdbTransport(
                 // so this is treated as a retryable transport failure, not a
                 // clean close -- otherwise this path would stop the service
                 // outright instead of trying to reconnect.
-                stop("write failed: device not responding after zero kick retries")
+                stop("write failed: USB accessory handshake could not start")
             }
         }, "AdbTransport").also { it.start() }
     }
@@ -156,6 +158,10 @@ class AdbTransport(
                 return true
             } catch (e: IOException) {
                 logger.log("zero kick attempt ${attempt + 1} failed: ${e.message}")
+                // An ENODEV descriptor cannot recover. Let the service handle a new attach.
+                if ((e.cause as? ErrnoException)?.errno == OsConstants.ENODEV || e.message?.contains("ENODEV") == true) {
+                    return false
+                }
                 try { Thread.sleep(20) } catch (_: InterruptedException) { return false } // stopped mid-retry
             }
         }

@@ -14,7 +14,8 @@ fun ConnectionCard(
     state: ConnectionState,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    requestingUsb: Boolean = false
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -31,11 +32,15 @@ fun ConnectionCard(
             )
             Spacer(Modifier.height(16.dp))
 
-            when (state) {
-                is ConnectionState.Idle -> IdleStep(onConnect)
-                is ConnectionState.Error -> ErrorStep(state, onConnect, onDisconnect)
-                is ConnectionState.Connected -> ConnectedStep(state, onDisconnect)
-                else -> ProgressStep(state)
+            when {
+                requestingUsb -> {
+                    Text("Menunggu izin aksesori USB di HP…")
+                    TextButton(onClick = onDisconnect) { Text("Batalkan") }
+                }
+                state is ConnectionState.Idle -> IdleStep(onConnect)
+                state is ConnectionState.Error -> ErrorStep(state, onConnect, onDisconnect)
+                state is ConnectionState.Connected -> ConnectedStep(state, onDisconnect)
+                else -> ProgressStep(state, onDisconnect)
             }
         }
     }
@@ -46,10 +51,9 @@ private fun IdleStep(onConnect: () -> Unit) {
     StepHeader(step = 1, title = "Persiapan")
     Spacer(Modifier.height(8.dp))
 
-    InstructionText("1. Nyalakan mesin mobil atau head unit Anda")
-    InstructionText("2. Sambungkan HP ke head unit dengan kabel USB")
-    InstructionText("   \u2014 atau pastikan Wi-Fi HP menyala untuk koneksi nirkabel")
-    InstructionText("3. Pastikan Android Auto sudah aktif di pengaturan HP")
+    InstructionText("1. Buka CarbitLink atau QDLink di head unit.")
+    InstructionText("2. Aktifkan Start head unit server di pengaturan Android Auto.")
+    InstructionText("3. Gunakan kabel USB data atau Wi-Fi Direct CarbitLink.")
 
     Spacer(Modifier.height(20.dp))
 
@@ -60,7 +64,7 @@ private fun IdleStep(onConnect: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.primary
         )
     ) {
-        Text("Hubungkan Sekarang", style = MaterialTheme.typography.titleMedium)
+        Text("Uji Koneksi", style = MaterialTheme.typography.titleMedium)
     }
 
     Spacer(Modifier.height(8.dp))
@@ -72,7 +76,7 @@ private fun IdleStep(onConnect: () -> Unit) {
 }
 
 @Composable
-private fun ProgressStep(state: ConnectionState) {
+private fun ProgressStep(state: ConnectionState, onDisconnect: () -> Unit) {
     val stepInfo = progressInfo(state)
 
     StepHeader(step = stepInfo.first, title = stepInfo.second)
@@ -96,6 +100,7 @@ private fun ProgressStep(state: ConnectionState) {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    TextButton(onClick = onDisconnect) { Text("Batalkan") }
 }
 
 @Composable
@@ -107,7 +112,7 @@ private fun ConnectedStep(state: ConnectionState.Connected, onDisconnect: () -> 
 
     Spacer(Modifier.height(8.dp))
     Text(
-        text = "Layar HP Anda sekarang ditampilkan di head unit mobil.",
+        text = "Bridge sedang mengirim video ke head unit.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -219,6 +224,7 @@ private fun InstructionText(text: String) {
 }
 
 private fun progressInfo(state: ConnectionState): Triple<Int, String, String> = when (state) {
+    ConnectionState.Reconnecting -> Triple(2, "Menghubungkan ulang", "Menunggu head unit merespons.")
     is ConnectionState.SearchingForCar -> Triple(
         2, "Mencari Head Unit",
         "Pastikan head unit menyala dan dalam mode CarbitLink/QDLink."

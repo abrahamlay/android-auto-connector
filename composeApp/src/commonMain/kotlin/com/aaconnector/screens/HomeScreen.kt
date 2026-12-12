@@ -1,6 +1,8 @@
 package com.aaconnector.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Info
@@ -9,51 +11,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aaconnector.components.ConnectionCard
-import com.aaconnector.connection.ConnectionManager
 import com.aaconnector.connection.ConnectionState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    manager: ConnectionManager,
-    hasPermissions: () -> Boolean,
+    state: ConnectionState,
+    projectionStatus: String?,
+    peers: List<Pair<String, String>>,
+    missingPermissions: List<String>,
+    requestingUsb: Boolean,
+    onSelectHeadUnit: (String) -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenAndroidAutoSettings: () -> Unit,
     onRequestPermissions: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateDiagnostics: () -> Unit
 ) {
-    val state by manager.state.collectAsState()
-    var showPermissionDialog by remember { mutableStateOf(false) }
-
-    // Permission rationale dialog
-    if (showPermissionDialog) {
-        AlertDialog(
-            onDismissRequest = { showPermissionDialog = false },
-            title = { Text("Izin Diperlukan") },
-            text = {
-                Text(
-                    "Aplikasi membutuhkan izin lokasi, Bluetooth, dan notifikasi " +
-                        "untuk menemukan dan terhubung ke head unit mobil Anda.\n\n" +
-                        "Tanpa izin ini, koneksi tidak dapat dilakukan."
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showPermissionDialog = false
-                    onRequestPermissions()
-                }) {
-                    Text("Berikan Izin")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPermissionDialog = false }) {
-                    Text("Nanti Saja")
-                }
-            }
-        )
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -73,61 +49,63 @@ fun HomeScreen(
             )
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ConnectionCard(
-                state = state,
-                onConnect = {
-                    if (hasPermissions()) {
-                        onConnect()
-                    } else {
-                        showPermissionDialog = true
+            item {
+                ConnectionCard(
+                    state = state,
+                    onConnect = onConnect,
+                    onDisconnect = onDisconnect,
+                    requestingUsb = requestingUsb,
+                )
+            }
+            projectionStatus?.let { status -> item { Text(status) } }
+            if (peers.isNotEmpty()) {
+                item { Text("Pilih head unit CarbitLink", style = MaterialTheme.typography.titleMedium) }
+                items(peers, key = { it.first }) { (address, name) ->
+                    OutlinedButton(onClick = { onSelectHeadUnit(address) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(name)
                     }
-                },
-                onDisconnect = onDisconnect
-            )
-
-            ContextualTipCard(state)
-        }
-    }
-}
-
-@Composable
-private fun ContextualTipCard(state: ConnectionState) {
-    val tip = when (state) {
-        is ConnectionState.Idle -> "Colokkan kabel USB dari HP ke head unit mobil Anda, lalu tekan \"Hubungkan Sekarang\"."
-        is ConnectionState.SearchingForCar -> "Aplikasi sedang mencari head unit yang kompatibel..."
-        is ConnectionState.ConnectingUsb -> "Koneksi USB terdeteksi. Jangan cabut kabel."
-        is ConnectionState.ConnectingWireless -> "Menghubungkan via Wi-Fi Direct..."
-        is ConnectionState.StartingAAServer -> "Menyiapkan layanan Android Auto..."
-        is ConnectionState.Handshaking -> "Memverifikasi keamanan koneksi dengan head unit..."
-        is ConnectionState.Connected -> "Berhasil! Layar HP Anda sekarang tampil di head unit."
-        is ConnectionState.Error -> "Terjadi kesalahan. Periksa tips di atas atau coba lagi."
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Panduan",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = tip,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+                }
+            }
+            item {
+                Text("Izin di HP", style = MaterialTheme.typography.titleMedium)
+                if (missingPermissions.isEmpty()) {
+                    Text("Semua izin fitur tersedia.")
+                } else {
+                    Text("Belum diizinkan · ${missingPermissions.joinToString()}")
+                    Text(
+                        "Wi-Fi Direct memerlukan izin perangkat sekitar, atau lokasi presisi pada Android 12 ke bawah. " +
+                            "Mikrofon, Bluetooth, dan notifikasi dapat diaktifkan sesuai kebutuhan.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onRequestPermissions) { Text("Periksa izin") }
+                        TextButton(onClick = onOpenAppSettings) { Text("Pengaturan izin") }
+                    }
+                }
+            }
+            item {
+                OutlinedButton(onClick = onOpenAndroidAutoSettings) { Text("Pengaturan Android Auto") }
+            }
+            item {
+                Text("USB, video, sentuhan, dan cabut-pasang kabel sudah diuji di satu HUD CarbitLink.")
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Coming Soon", style = MaterialTheme.typography.titleMedium)
+                        Text("QDLink, streaming Wi-Fi Direct, audio dan mikrofon, GPS, serta pemulihan video setelah gangguan tanpa cabut kabel.")
+                        Text("Gunakan tombol uji koneksi untuk mencoba bridge di head unit yang kompatibel.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("CarPlay dongle, auto-start server, widget, dan pintasan Quick Settings.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
     }
 }

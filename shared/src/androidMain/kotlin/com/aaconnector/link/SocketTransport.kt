@@ -33,25 +33,31 @@ class SocketTransport(
     private val nextId = AtomicInteger(1)
     private val dispatch = Any()
 
-    fun start() {
-        if (!running.compareAndSet(false, true)) return
+    fun start(): Boolean {
+        if (!running.compareAndSet(false, true)) return true
         for (port in PORTS) {
-            val server = try {
-                ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) }
+            val server = ServerSocket()
+            try {
+                server.reuseAddress = true
+                server.bind(InetSocketAddress(port))
+                servers += server
             } catch (e: IOException) {
                 logger.log("listen on $port failed: ${e.message}")
-                continue
+                runCatching { server.close() }
+                stop("Could not open all head-unit ports")
+                return false
             }
-            servers += server
+        }
+        servers.forEach { server ->
+            val port = server.localPort
             thread(name = "SocketTransport-accept-$port", isDaemon = true) { acceptLoop(server, port) }
         }
-        listening = servers.isNotEmpty()
         logger.log("listening on ${servers.joinToString { it.localPort.toString() }}")
+        return true
     }
 
     override fun stop(reason: String) {
         if (!running.compareAndSet(true, false)) return
-        listening = false
         logger.log("stopping: $reason")
         servers.forEach { runCatching { it.close() } }
         streams.forEach { it.close() }
@@ -70,13 +76,18 @@ class SocketTransport(
             socket.tcpNoDelay = true
             val handler = handlerFor("tcp:$port")
             logger.log("car connected to tcp:$port from ${socket.remoteSocketAddress}")
-            accepted++
+            acceptedCount.incrementAndGet()
             if (handler == null) {
                 runCatching { socket.close() }
                 continue
             }
             val stream = SocketStream(nextId.getAndIncrement(), socket)
             streams += stream
+            if (!running.get()) {
+                stream.close()
+                streams -= stream
+                break
+            }
             thread(name = "SocketTransport-read-$port", isDaemon = true) {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
                 readLoop(stream, handler, port)
@@ -85,11 +96,11 @@ class SocketTransport(
     }
 
     private fun readLoop(stream: SocketStream, handler: AdbTransport.StreamHandler, port: Int) {
-        synchronized(dispatch) { handler.onOpen(stream) }
         val buf = ByteArray(64 * 1024)
         var reads = 0
         var reason = "car closed tcp:$port"
         try {
+            synchronized(dispatch) { if (running.get()) handler.onOpen(stream) }
             val input = stream.socket.getInputStream()
             while (true) {
                 val n = input.read(buf)
@@ -97,14 +108,15 @@ class SocketTransport(
                 if (reads++ < 2) logger.logBytes("RX tcp:$port", buf, n)
                 synchronized(dispatch) { handler.onData(stream, buf.copyOf(n)) }
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             reason = "read failed on tcp:$port: ${e.message}"
+        } finally {
+            logger.log(reason)
+            stream.close()
+            streams -= stream
+            runCatching { synchronized(dispatch) { handler.onClose(stream) } }
+            if (port == PXC_PORT) stop(reason)
         }
-        logger.log(reason)
-        stream.close()
-        streams -= stream
-        synchronized(dispatch) { handler.onClose(stream) }
-        if (port == PXC_PORT) stop(reason)
     }
 
     inner class SocketStream(override val localId: Int, val socket: Socket) : MirrorStream {
@@ -150,12 +162,8 @@ class SocketTransport(
         const val PXC_PORT = 10922
         val PORTS = listOf(PXC_PORT, 10921, 10920)
 
-        @Volatile
-        var listening = false
-            private set
-
         /** Connections the car opened; the hello fallback waits on it. */
-        @Volatile
-        var accepted = 0
+        private val acceptedCount = AtomicInteger()
+        val accepted: Int get() = acceptedCount.get()
     }
 }

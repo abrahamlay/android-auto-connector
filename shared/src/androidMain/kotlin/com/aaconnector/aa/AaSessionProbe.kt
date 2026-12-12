@@ -141,8 +141,9 @@ class AaSessionProbe(
     @Volatile private var videoThisConnection = false
 
     /** Like setting [videoSink] directly, but also replays cached SPS/PPS + last keyframe if we have them. */
-    fun attachVideoSink(sink: (timestampUs: Long, nal: ByteArray) -> Unit) {
+    fun attachVideoSink(sink: ((timestampUs: Long, nal: ByteArray) -> Unit)?) {
         videoSink = sink
+        if (sink == null) return
         cachedCodecConfig?.let { sink(0L, it) }
         cachedKeyframe?.let { sink(0L, it) }
     }
@@ -706,7 +707,8 @@ class AaSessionProbe(
                         logger.log("RX MICROPHONE_REQUEST open=$open")
                         val response = AaProtobuf.Writer().int(1, 0).int(2, 0).build() // status=SUCCESS, session_id=0
                         channel.sendChannelSpecific(message.channelId, AaFraming.MSG_MEDIA_MICROPHONE_REQUEST, response)
-                        if (open) {
+                        if (open && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             micCapture?.stop()
                             micCapture = AaMicCapture(context) { pcm ->
                                 val payload = ByteArray(8 + pcm.size)

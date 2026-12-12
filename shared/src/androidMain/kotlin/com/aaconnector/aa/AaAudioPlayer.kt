@@ -211,7 +211,14 @@ class AaAudioPlayer(
     fun stop() {
         codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
         codec = null
-        track?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        track?.let {
+            if (trackStarted) {
+                runCatching { logger.log("AudioTrack stopped: underruns=${it.underrunCount} routeType=${it.routedDevice?.type}") }
+            }
+            runCatching { it.stop() }
+            runCatching { it.release() }
+        }
+        trackStarted = false
         track = null
     }
 }

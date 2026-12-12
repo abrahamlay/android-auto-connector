@@ -52,13 +52,19 @@ class AaMicCapture(private val context: Context, private val onChunk: (ByteArray
             running.set(false)
             return
         }
-        val rec = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf.coerceAtLeast(CHUNK_BYTES * 4),
-        )
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf.coerceAtLeast(CHUNK_BYTES * 4),
+            )
+        } catch (error: RuntimeException) {
+            logger.log("Microphone unavailable: $error")
+            running.set(false)
+            return
+        }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             logger.log("AudioRecord init failed")
             rec.release()
@@ -66,14 +72,25 @@ class AaMicCapture(private val context: Context, private val onChunk: (ByteArray
             return
         }
         record = rec
-        rec.startRecording()
+        try {
+            rec.startRecording()
+            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        } catch (error: RuntimeException) {
+            logger.log("Microphone could not start: $error")
+            stop()
+            return
+        }
         thread = Thread({
             val buf = ByteArray(CHUNK_BYTES)
             var chunks = 0
             var peak = 0
             while (running.get()) {
                 val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) continue
+                if (n < 0) {
+                    logger.log("Microphone read stopped: $n")
+                    break
+                }
+                if (n == 0) continue
                 for (i in 0 until n - 1 step 2) {
                     peak = maxOf(peak, abs((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)))
                 }

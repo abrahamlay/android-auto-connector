@@ -7,7 +7,7 @@ import androidx.preference.PreferenceManager
 /**
  * Android implementation of [SettingsStore] backed by SharedPreferences.
  */
-class PreferencesSettingsStore(context: Context) : SettingsStore {
+class PreferencesSettingsStore(private val context: Context) : SettingsStore {
     private val prefs: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
     override fun getProfiles(): List<CarProfile> {
@@ -39,18 +39,30 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         prefs.edit().putString("active_profile_id", id).apply()
     }
 
+    internal fun applyActiveProfile() {
+        val profile = getProfiles().firstOrNull { it.id == getActiveProfileId() }
+        if (profile == null) {
+            CarProfiles.applyDefaultIfAny(context)
+            return
+        }
+        prefs.edit()
+            .putString("video_resolution_mode", "custom")
+            .putString("video_resolution_custom_width", profile.resolutionWidth.coerceIn(640, 3840).toString())
+            .putString("video_resolution_custom_height", profile.resolutionHeight.coerceIn(360, 2160).toString())
+            .putString("video_frame_rate", profile.frameRate.coerceIn(24, 60).toString())
+            .putString("video_bitrate_kbps", profile.bitrateKbps.coerceIn(1000, 10000).toString())
+            .putString("car_orientation", profile.orientation.name.lowercase())
+            .putString("aa_fill_mode", profile.fillMode.name.lowercase())
+            .putString("aa_audio_route", profile.audioRoute)
+            .putBoolean("adaptive_bitrate", profile.adaptiveBitrate)
+            .apply()
+    }
+
     override fun isSetupComplete(): Boolean =
         prefs.getBoolean("setup_complete", false)
 
     override fun setSetupComplete(value: Boolean) {
         prefs.edit().putBoolean("setup_complete", value).apply()
-    }
-
-    override fun isAutoStartAAServer(): Boolean =
-        prefs.getBoolean("auto_start_aa_server", true)
-
-    override fun setAutoStartAAServer(value: Boolean) {
-        prefs.edit().putBoolean("auto_start_aa_server", value).apply()
     }
 
     override fun isAutoConnectBluetooth(): Boolean =

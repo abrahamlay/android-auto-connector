@@ -4,8 +4,6 @@
 
     <!-- USB Accessory: phone is accessory, head unit is host -->
     <uses-feature android:name="android.hardware.usb.accessory" android:required="true" />
-    <!-- USB Host: for reading CarPlay dongle -->
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -23,12 +21,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Query Android Auto package for auto-start -->
+    <!-- Android Auto settings and installation check. -->
     <queries>
         <package android:name="com.google.android.projection.gearhead" />
     </queries>
@@ -58,14 +55,7 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED"
                 android:resource="@xml/accessory_filter" />
-            <!-- USB Host: CarPlay dongle detection -->
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/usb_device_filter" />
-                </activity>
+        </activity>
 
         <activity
             android:name="com.aaconnector.settings.SettingsActivity"
@@ -93,7 +83,7 @@
 
         <receiver
             android:name="com.aaconnector.widget.ConnectionWidgetProvider"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.aaconnector.action.WIDGET_REFRESH" />
@@ -101,15 +91,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/connection_widget_info" />
-        </receiver>
-
-        <!-- Boot receiver for auto-start AA server -->
-        <receiver
-            android:name="com.aaconnector.receiver.BootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
         </receiver>
 
         <provider

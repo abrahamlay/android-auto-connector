@@ -33,10 +33,12 @@ class CarDisplay(
     /** Last status screen shown; stays put while Android Auto is on screen. */
     @Volatile var screen = CarScreen.STARTING
         private set
+    @Volatile private var released = false
     private var touchDownAt = 0L
 
     /** Point the car display at a (new) encoder surface of [w]x[h]. */
     fun attach(surface: Surface, w: Int, h: Int) = main.post {
+        if (released || !surface.isValid) return@post
         val dpi = (minOf(w, h) / 720f * 213).toInt().coerceIn(120, 320)
         val existing = carDisplay
         if (existing == null) {
@@ -44,13 +46,16 @@ class CarDisplay(
             carDisplay = dm.createVirtualDisplay("CarAALink", w, h, dpi, surface, 0)
             if (carDisplay == null) logger.log("createVirtualDisplay returned null -- the car gets no picture")
         } else {
-            existing.resize(w, h, dpi)
-            existing.surface = surface
+            runCatching {
+                existing.resize(w, h, dpi)
+                existing.surface = surface
+            }.onFailure { logger.log("Could not update virtual display: $it") }
         }
         showCurrent()
     }
 
     fun showStatus(screen: CarScreen) = main.post {
+        if (released) return@post
         this.screen = screen
         mode = Mode.STATUS
         showCurrent()
@@ -68,12 +73,15 @@ class CarDisplay(
         videoHeight: Int,
         widthMargin: Int = 0,
         heightMargin: Int = 0,
+        onFirstFrame: () -> Unit,
         onSurface: (Surface?) -> Unit,
         onTouch: (pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit,
     ) = main.post {
+        if (released) return@post
         aaVideoSize = videoWidth to videoHeight
         aaMargin = widthMargin to heightMargin
         aaOnSurface = onSurface
+        aaOnFirstFrame = onFirstFrame
         aaOnTouch = onTouch
         mode = Mode.AA
         showCurrent()
@@ -81,6 +89,7 @@ class CarDisplay(
 
     private var aaVideoSize: Pair<Int, Int>? = null
     private var aaMargin: Pair<Int, Int> = 0 to 0
+    private var aaOnFirstFrame: (() -> Unit)? = null
     private var aaOnSurface: ((Surface?) -> Unit)? = null
     private var aaOnTouch: ((pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit)? = null
 
@@ -106,13 +115,15 @@ class CarDisplay(
         val (wm, hm) = aaMargin
         return AaCarPresentation(
             context, display, w, h, wm, hm,
-            onSurface = { s -> aaOnSurface?.invoke(s) },
-            onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
+            onFirstFrame = checkNotNull(aaOnFirstFrame),
+            onSurface = checkNotNull(aaOnSurface),
+            onTouch = checkNotNull(aaOnTouch),
         )
     }
 
     /** Car touch in car-display pixels, delivered to whatever is on screen. */
     fun touch(action: Int, x: Float, y: Float) = main.post {
+        if (released) return@post
         val view = presentation?.window?.decorView ?: return@post
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN) touchDownAt = now
@@ -124,10 +135,17 @@ class CarDisplay(
     /** Draws the current screen again, so a still picture still gives the encoder a fresh frame. */
     fun redraw() = main.post { presentation?.window?.decorView?.invalidate() }
 
-    fun release() = main.post {
-        presentation?.dismiss()
-        presentation = null
-        carDisplay?.release()
-        carDisplay = null
+    fun release() {
+        released = true
+        main.removeCallbacksAndMessages(null)
+        main.post {
+            presentation?.dismiss()
+            presentation = null
+            carDisplay?.release()
+            carDisplay = null
+            aaOnSurface = null
+            aaOnFirstFrame = null
+            aaOnTouch = null
+        }
     }
 }

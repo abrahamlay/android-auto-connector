@@ -42,6 +42,7 @@ class AaCarPresentation(
      */
     private val widthMargin: Int = 0,
     private val heightMargin: Int = 0,
+    private val onFirstFrame: () -> Unit,
     private val onSurface: (Surface?) -> Unit,
     private val onTouch: (pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit,
 ) : Presentation(context, display) {
@@ -75,7 +76,10 @@ class AaCarPresentation(
                 return true
             }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                if (starting.visibility != View.GONE) starting.visibility = View.GONE
+                if (starting.visibility != View.GONE) {
+                    starting.visibility = View.GONE
+                    onFirstFrame()
+                }
             }
         }
         // Multi-touch (pinch/rotate): AA's TouchEvent.touch_location is a

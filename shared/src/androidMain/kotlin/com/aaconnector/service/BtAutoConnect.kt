@@ -1,92 +1,91 @@
 package com.aaconnector.service
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.ContextCompat
-import com.aaconnector.diagnostics.DiagnosticLogger
+import androidx.preference.PreferenceManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.lang.reflect.Method
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * P0: Connects the car's paired Bluetooth profiles (A2DP media, HFP calls)
- * when a head-unit session starts streaming, so music and calls route to the
- * car without the user opening Bluetooth settings.
- *
- * Hidden-profile connect() goes through reflection on the proxy objects the
- * adapter hands out; a failure is logged and never breaks the AA session.
- */
+/** Attempts media reconnection only when one paired device identifies itself as car audio. */
+@SuppressLint("MissingPermission") // adapter() checks BLUETOOTH_CONNECT before access on API 31+.
 object BtAutoConnect {
+    fun isCarAudioDevice(context: Context, device: BluetoothDevice?): Boolean =
+        device != null && runCatching { adapter(context)?.pairedCar() == device }.getOrDefault(false)
 
-    private const val TAG = "BtAutoConnect"
-
-    fun connectPairedCar(context: Context, log: (String) -> Unit = {}) {
-        if (!AppSettingsGate.autoConnectBluetooth(context)) return
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope.launch {
+    fun connectPairedCar(context: Context, log: (String) -> Unit): Job? {
+        val adapter = adapter(context) ?: return null
+        return CoroutineScope(Dispatchers.IO).launch {
             try {
-                val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return@launch
-                val adapter: BluetoothAdapter = bm.adapter ?: return@launch
-                if (!adapter.isEnabled) return@launch
-                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT)
-                    != PackageManager.PERMISSION_GRANTED) {
-                    log("$TAG: BLUETOOTH_CONNECT not granted, skipping auto-connect")
+                val car = adapter.pairedCar()
+                if (car == null) {
+                    log("Bluetooth: no unique paired car audio device; leaving the audio route to Android")
                     return@launch
                 }
-
-                // The car is whichever bonded device is NOT this phone's own classic set —
-                // in practice cars are the only bonded devices on a phone dedicated to driving.
-                val bonded = adapter.bondedDevices?.toList().orEmpty()
-                if (bonded.isEmpty()) { log("$TAG: no bonded devices"); return@launch }
-
-                for (profile in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
-                    for (device in bonded) {
-                        connectProfile(context, adapter, device.address, profile, log)
-                    }
-                }
-            } catch (e: Exception) {
-                log("$TAG: failed: $e")
+                withTimeoutOrNull(3_000L) { connectMedia(context, adapter, car, log) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                log("Bluetooth: media reconnect failed: $error")
             }
         }
     }
 
-    private suspend fun connectProfile(
+    private fun adapter(context: Context): BluetoothAdapter? {
+        if (!PreferenceManager.getDefaultSharedPreferences(context).getBoolean("auto_connect_bluetooth", true)) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return null
+        return context.getSystemService(BluetoothManager::class.java)?.adapter
+    }
+
+    private fun BluetoothAdapter.pairedCar(): BluetoothDevice? =
+        bondedDevices?.singleOrNull { it.bluetoothClass?.deviceClass == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO }
+
+    private suspend fun connectMedia(
         context: Context,
         adapter: BluetoothAdapter,
-        mac: String,
-        profile: Int,
+        car: BluetoothDevice,
         log: (String) -> Unit,
-    ) = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+    ) = suspendCancellableCoroutine { continuation ->
         val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 try {
-                    val device = adapter.getRemoteDevice(mac)
-                    val connect: Method = proxy.javaClass.getMethod("connect", android.bluetooth.BluetoothDevice::class.java)
-                    connect.isAccessible = true
-                    val ok = connect.invoke(proxy, device) as? Boolean ?: false
-                    log("$TAG: profile=$profile connect($mac) -> $ok")
-                } catch (e: Exception) {
-                    log("$TAG: profile=$profile connect failed: $e")
+                    if (!continuation.isActive) return
+                    if (proxy.getConnectionState(car) != BluetoothProfile.STATE_DISCONNECTED ||
+                        proxy.connectedDevices.isNotEmpty()) {
+                        log("Bluetooth: preserving the existing A2DP connection")
+                        return
+                    }
+                    // Some OEMs expose profile connect(). Android retains control when it is unavailable.
+                    val connect = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
+                    val accepted = connect.invoke(proxy, car) as? Boolean ?: false
+                    log("Bluetooth: car A2DP connect accepted=$accepted")
+                } catch (error: Exception) {
+                    log("Bluetooth: car A2DP connect unavailable: $error")
                 } finally {
-                    try { adapter.closeProfileProxy(profile, proxy) } catch (_: Exception) {}
-                    cont.resumeWith(Result.success(Unit))
+                    runCatching { adapter.closeProfileProxy(profile, proxy) }
+                    if (continuation.isActive) continuation.resumeWith(Result.success(Unit))
                 }
             }
-            override fun onServiceDisconnected(p: Int) {}
-        }
-        runCatching { adapter.getProfileProxy(context, listener, profile) }
-            .onFailure { log("$TAG: getProfileProxy($profile) failed: $it"); cont.resumeWith(Result.success(Unit)) }
-    }
-}
 
-/** Reads the user's auto-connect preference. */
-private object AppSettingsGate {
-    fun autoConnectBluetooth(context: Context): Boolean =
-        context.getSharedPreferences("connector_settings", Context.MODE_PRIVATE)
-            .getBoolean("auto_connect_bluetooth", true)
+            override fun onServiceDisconnected(profile: Int) = Unit
+        }
+        val requested = runCatching { adapter.getProfileProxy(context, listener, BluetoothProfile.A2DP) }
+            .onFailure { log("Bluetooth: A2DP profile unavailable: $it") }
+            .getOrDefault(false)
+        if (!requested && continuation.isActive) continuation.resumeWith(Result.success(Unit))
+    }
 }
